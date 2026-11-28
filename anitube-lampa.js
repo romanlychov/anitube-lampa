@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.2';
+    var VERSION = '0.3.3';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0320-style';
+    var STYLE = 'anitube-lampa-v0330-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -116,6 +116,11 @@ function posterUrl(raw, base) {
             + '.atl-player-frame.atl-anitube-frame{height:52em;background:#101722;}'
             + '.atl-open-player{display:block;width:100%;padding:1.1em;text-align:left;background:#152b39;border:1px solid #20aeb2;border-radius:.45em;color:#fff;font-size:1.05em;}'
             + '.atl-full-player{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;width:100%;height:100%;background:#000;}'
+            + '.atl-player-toolbar{position:absolute;top:1em;left:1em;right:1em;z-index:3;display:flex;justify-content:flex-start;}'
+            + '.atl-player-back{padding:.85em 1.2em;border:1px solid #20b8b2;border-radius:.45em;background:#142a38;color:#fff;font-size:1em;}'
+            + '.atl-player-placeholder{position:absolute;inset:5.5em 1.5em 1.5em;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1.2em;text-align:center;color:#dce8f2;}'
+            + '.atl-player-placeholder-title{font-size:1.5em;font-weight:600;}'
+            + '.atl-player-placeholder-text{max-width:48em;color:#aebdca;line-height:1.6;font-size:1em;}'
             + '.atl-full-player iframe{display:block;width:100%;height:100%;min-height:100vh;border:0;background:#000;overflow:auto;}'
             + '.atl-full-player-status{position:absolute;top:1em;left:1em;right:1em;z-index:1;color:#cbd7e2;text-align:center;pointer-events:none;}'
             + '.atl-player-heading{font-size:1.15em;font-weight:600;margin-bottom:.6em;}'
@@ -783,22 +788,32 @@ function posterUrl(raw, base) {
     }
 
     function PlayerScreen(object) {
-        var root = $('<div class="atl-full-player"><div class="atl-full-player-status">Завантаження оригінальної сторінки плеєра…</div><iframe class="selector" tabindex="0" title="Оригінальний плеєр AniTube" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen scrolling="yes"></iframe></div>');
-        var frame = root.find('iframe');
-        var url = String(object.iframeUrl || object.url || '');
-        this.create = function () {
-            frame.on('load', function () { root.find('.atl-full-player-status').text('Сторінку завантажено. Якщо відео не видно, сайт може забороняти вбудовування або вимагати взаємодії.'); });
-            frame.attr('src', url);
-            return root;
-        };
+        var root = $('<div class="atl-full-player"><div class="atl-player-toolbar"><button type="button" class="atl-player-back selector">← Назад до тайтлу</button></div><div class="atl-player-placeholder"><div class="atl-player-placeholder-title">Відтворення ще не підключене</div><div class="atl-player-placeholder-text">Вбудована сторінка AniTube на цьому телевізорі повертає чорний екран. Повторно відкривати її в iframe немає сенсу. Для прямого відтворення потрібен серверний модуль, який отримає тимчасовий дозвіл FenixPlay і проксуватиме HLS-плейлист та його сегменти.</div><div class="atl-player-placeholder-text">Поверніться до тайтлу — каталог і сторінки AniTube продовжують працювати.</div></div></div>');
+        var back = root.find('.atl-player-back');
+        function goBack() {
+            if (Lampa.Activity && Lampa.Activity.backward) Lampa.Activity.backward();
+        }
+        back.on('hover:enter click', goBack);
+        this.create = function () { return root; };
         this.start = function () {
+            Lampa.Controller.add('content', {
+                toggle: function () {
+                    Lampa.Controller.collectionSet(root);
+                    Lampa.Controller.collectionFocus(false, root);
+                },
+                left: function () { Lampa.Controller.toggle('menu'); },
+                right: function () {},
+                up: function () {},
+                down: function () {},
+                back: goBack
+            });
+            Lampa.Controller.toggle('content');
             Lampa.Controller.collectionSet(root);
-            try { frame[0].contentWindow.focus(); } catch (e) {}
-            frame.trigger('hover:focus');
+            Lampa.Controller.collectionFocus(false, root);
         };
         this.stop = function () {};
         this.render = function () { return root; };
-        this.destroy = function () { frame.attr('src', 'about:blank'); root.remove(); };
+        this.destroy = function () { root.remove(); };
     }
 
     function addMenu() {
