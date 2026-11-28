@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.2.22';
+    var VERSION = '0.2.23';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0222-style';
+    var STYLE = 'anitube-lampa-v0223-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -49,6 +49,155 @@ function detailPoster(html, pageUrl) {
     }
     return '';
 }
+
+    var externalPosterCache = {};
+    var externalPosterPending = {};
+    var externalPosterQueue = [];
+    var externalPosterActive = 0;
+
+    function normalizedAnimeTitle(value) {
+        return String(value || '').toLowerCase().replace(/ё/g, 'е')
+            .replace(/[^a-z0-9\u00c0-\u024f\u0400-\u04ff\u3040-\u30ff\u3400-\u9fff]+/g, '');
+    }
+
+    function posterRequest(task) {
+        return new Promise(function (resolve, reject) {
+            externalPosterQueue.push({task: task, resolve: resolve, reject: reject});
+            drainPosterRequests();
+        });
+    }
+
+    function drainPosterRequests() {
+        while (externalPosterActive < 2 && externalPosterQueue.length) {
+            (function (entry) {
+                externalPosterActive++;
+                var operation;
+                try { operation = entry.task(); } catch (error) { operation = Promise.reject(error); }
+                Promise.resolve(operation).then(entry.resolve, entry.reject).then(function () {
+                    externalPosterActive--;
+                    drainPosterRequests();
+                });
+            }(externalPosterQueue.shift()));
+        }
+    }
+
+    function fetchPosterJson(url, options) {
+        return posterRequest(function () {
+            if (typeof fetch !== 'function') return Promise.reject(new Error('fetch is unavailable'));
+            options = options || {};
+            var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var requestOptions = {
+                method: options.method || 'GET',
+                headers: options.headers || {},
+                body: options.body
+            };
+            if (controller) requestOptions.signal = controller.signal;
+            var timer;
+            var timeout = new Promise(function (resolve, reject) {
+                timer = setTimeout(function () {
+                    if (controller) controller.abort();
+                    reject(new Error('poster lookup timeout'));
+                }, 7000);
+            });
+            return Promise.race([fetch(url, requestOptions).then(function (response) {
+                if (!response.ok) throw new Error('poster lookup HTTP ' + response.status);
+                return response.json();
+            }), timeout]).then(function (payload) {
+                clearTimeout(timer);
+                return payload;
+            }).catch(function (error) {
+                clearTimeout(timer);
+                throw error;
+            });
+        });
+    }
+
+    function animeTitleMatches(row, wanted) {
+        var names = [];
+        ['title', 'title_english', 'title_japanese'].forEach(function (key) {
+            if (row && row[key]) names.push(row[key]);
+        });
+        (row && row.titles || []).forEach(function (entry) { if (entry && entry.title) names.push(entry.title); });
+        (row && row.title_synonyms || []).forEach(function (value) { names.push(value); });
+        var title = row && row.title || {};
+        if (typeof title === 'object') {
+            ['romaji', 'english', 'native'].forEach(function (key) { if (title[key]) names.push(title[key]); });
+        }
+        (row && row.synonyms || []).forEach(function (value) { names.push(value); });
+        return names.some(function (name) {
+            var normalized = normalizedAnimeTitle(name);
+            return normalized && wanted.indexOf(normalized) >= 0;
+        });
+    }
+
+    function posterFromJikan(row) {
+        var images = row && row.images || {};
+        return images.jpg && (images.jpg.large_image_url || images.jpg.image_url) ||
+            images.webp && (images.webp.large_image_url || images.webp.image_url) || '';
+    }
+
+    function externalPoster(item) {
+        var names = [item && item.title, item && item.alternateTitle, item && item.originalTitle];
+        var wanted = [];
+        names.forEach(function (name) {
+            var normalized = normalizedAnimeTitle(name);
+            if (normalized && wanted.indexOf(normalized) < 0) wanted.push(normalized);
+        });
+        if (!wanted.length) return Promise.resolve('');
+        var key = wanted.slice().sort().join('|');
+        if (Object.prototype.hasOwnProperty.call(externalPosterCache, key)) {
+            return Promise.resolve(externalPosterCache[key] || '');
+        }
+        if (externalPosterPending[key]) return externalPosterPending[key];
+
+        var queries = [];
+        names.forEach(function (name) {
+            var value = String(name || '').trim();
+            if (value && queries.indexOf(value) < 0) queries.push(value);
+        });
+        var baseTitle = relatedBaseTitle(item && item.title || '');
+        if (baseTitle && queries.indexOf(baseTitle) < 0) queries.push(baseTitle);
+        queries = queries.slice(0, 2);
+
+        function jikan(index) {
+            if (index >= queries.length) return Promise.resolve('');
+            var url = 'https://api.jikan.moe/v4/anime?q=' + encodeURIComponent(queries[index]) + '&limit=5';
+            return fetchPosterJson(url).then(function (payload) {
+                var rows = payload && payload.data || [];
+                var match = rows.filter(function (row) { return animeTitleMatches(row, wanted); })[0];
+                var poster = posterFromJikan(match);
+                return poster || jikan(index + 1);
+            }).catch(function () { return jikan(index + 1); });
+        }
+
+        function aniList(index) {
+            if (index >= queries.length) return Promise.resolve('');
+            var query = 'query ($search: String) { Page(perPage: 8) { media(search: $search, type: ANIME) { title { romaji english native } synonyms coverImage { extraLarge large } } } }';
+            return fetchPosterJson('https://graphql.anilist.co', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+                body: JSON.stringify({query: query, variables: {search: queries[index]}})
+            }).then(function (payload) {
+                var rows = payload && payload.data && payload.data.Page && payload.data.Page.media || [];
+                var match = rows.filter(function (row) { return animeTitleMatches(row, wanted); })[0];
+                var cover = match && match.coverImage || {};
+                return cover.extraLarge || cover.large || aniList(index + 1);
+            }).catch(function () { return aniList(index + 1); });
+        }
+
+        externalPosterPending[key] = jikan(0).then(function (url) {
+            return url || aniList(0);
+        }).then(function (url) {
+            delete externalPosterPending[key];
+            externalPosterCache[key] = url || null;
+            return url || '';
+        }).catch(function () {
+            delete externalPosterPending[key];
+            externalPosterCache[key] = null;
+            return '';
+        });
+        return externalPosterPending[key];
+    }
 
     function addStyle() {
         if (document.getElementById(STYLE)) return;
@@ -449,7 +598,10 @@ function detailPoster(html, pageUrl) {
                 var card = $('<div tabindex="0" class="atl-card selector"><img class="atl-poster atl-missing" alt=""><div class="atl-name"></div></div>');
                 var poster = card.find('img');
                 card.find('.atl-name').text(item.title);
-                if (item.image) poster.attr('src', item.image).removeClass('atl-missing').on('error', function () { $(this).addClass('atl-missing'); });
+                if (item.image) poster.attr('src', item.image).removeClass('atl-missing').on('error', function () {
+                    $(this).addClass('atl-missing');
+                    recoverExternalPoster(item);
+                });
                 card.data('atl-item-url', item.url); card.data('atl-poster', poster);
                 card.on('hover:focus', function () { focusScroll(this); });
                 card.on('hover:enter click', function () { openItem(item); });
@@ -457,27 +609,44 @@ function detailPoster(html, pageUrl) {
             });
             syncNavigation(false);
         }
+        function applyPoster(item, url) {
+            if (!url || !alive || !item) return;
+            item.image = url;
+            grid.children('.atl-card').each(function () {
+                if ($(this).data('atl-item-url') === item.url) {
+                    var img = $(this).data('atl-poster');
+                    if (img) img.attr('src', url).removeClass('atl-missing').off('error').on('error', function () {
+                        $(this).addClass('atl-missing');
+                    });
+                }
+            });
+        }
+
+        function recoverExternalPoster(item) {
+            if (!item || item.externalPosterTried) return;
+            item.externalPosterTried = true;
+            externalPoster(item).then(function (url) {
+                if (alive && url) applyPoster(item, url);
+            });
+        }
+
         function recoverMissingPosters(items, sequence, done) {
             var queue = items.filter(function (item) { return !item.image; }), running = 0, completed = 0, total = queue.length;
             function pump() {
                 if (!alive || sequence !== loadSequence) return;
-                while (running < 3 && queue.length) (function (item) {
+                while (running < 2 && queue.length) (function (item) {
                     running++;
                     requestText(posterNet, item.url, function (html) {
                         if (alive && sequence === loadSequence) {
                             var url = detailPoster(html, item.url);
-                            if (url) {
-                                item.image = url;
-                                grid.children('.atl-card').each(function () {
-                                    if ($(this).data('atl-item-url') === item.url) {
-                                        var img = $(this).data('atl-poster');
-                                        if (img) img.attr('src', url).removeClass('atl-missing').off('error').on('error', function () { $(this).addClass('atl-missing'); });
-                                    }
-                                });
-                            }
+                            if (url) applyPoster(item, url);
+                            else recoverExternalPoster(item);
                         }
                         running--; completed++; pump();
-                    }, function () { running--; completed++; pump(); });
+                    }, function () {
+                        if (alive && sequence === loadSequence) recoverExternalPoster(item);
+                        running--; completed++; pump();
+                    });
                 }(queue.shift()));
                 if (!running && !queue.length && done) done({total:total,completed:completed});
             }
@@ -615,19 +784,24 @@ function detailPoster(html, pageUrl) {
 
         function showAniTubeFrame() {
             playerScreen.empty().css({display:'block',padding:0});
-            var button = $('<button type="button" class="atl-open-player selector">Відкрити оригінальний плеєр AniTube на весь екран</button>');
+            var vodUrl = extractVod(htmlCache);
+            if (!vodUrl) {
+                playerStatus.text('На цій сторінці не вдалося знайти адресу плеєра FenixPlay. Пряме відтворення для цього тайтлу поки недоступне.');
+                return;
+            }
+            var button = $('<button type="button" class="atl-open-player selector">Відкрити плеєр FenixPlay на весь екран</button>');
             button.on('hover:focus', function () { focusScroll(this); });
             button.on('hover:enter click', function () {
                 Lampa.Activity.push({
-                    url: item.url,
-                    title: title + ' · Плеєр AniTube',
+                    url: vodUrl,
+                    title: title + ' · Плеєр FenixPlay',
                     component: PLAYER,
-                    iframeUrl: item.url,
+                    iframeUrl: vodUrl,
                     movie: object.movie || null
                 });
             });
             playerScreen.append(button);
-            playerStatus.text('Плеєр відкривається окремим повноекранним екраном, щоб не губитися в прокручуванні сторінки деталей. Керування всередині сайту залежить від підтримки iframe телевізором.');
+            playerStatus.text('Відкривається безпосередньо сторінка FenixPlay, а не вкладена сторінка AniTube. Це перевірка сумісності вбудованого плеєра з телевізором.');
         }
 
         function addRelatedSeasons(html) {
@@ -815,7 +989,7 @@ function detailPoster(html, pageUrl) {
     }
 
     function PlayerScreen(object) {
-        var root = $('<div class="atl-full-player"><iframe class="selector" tabindex="0" title="Плеєр AniTube" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen scrolling="yes"></iframe></div>');
+        var root = $('<div class="atl-full-player"><div class="atl-full-player-status">Завантаження плеєра FenixPlay…</div><iframe class="selector" tabindex="0" title="Плеєр FenixPlay" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen scrolling="yes"></iframe></div>');
         var frame = root.find('iframe');
         var url = String(object.iframeUrl || object.url || '');
         this.create = function () { frame.attr('src', url); return root; };
