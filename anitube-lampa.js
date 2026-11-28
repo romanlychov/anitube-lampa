@@ -183,7 +183,7 @@ function posterUrl(raw, base) {
                 scope = scope.parentNode;
                 if (!scope.querySelectorAll) continue;
                 var cls = String(scope.className || '');
-                if (scope.tagName === 'ARTICLE' || /(?:story|shortstory|catalog|item|card|news)/i.test(cls)) return scope;
+                if (scope.tagName === 'ARTICLE' || /(?:^|\s)(?:story|shortstory|catalog-item|item|card|news-item)(?:\s|$)/i.test(cls)) return scope;
             }
             return link.parentNode || link;
         }
