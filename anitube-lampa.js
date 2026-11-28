@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.2.21';
+    var VERSION = '0.2.22';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0221-style';
+    var STYLE = 'anitube-lampa-v0222-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -23,6 +23,32 @@
         if (!url) return '';
         try { return new URL(url, base || BASE).href; } catch (e) { return ''; }
     }
+
+function detailPoster(html, pageUrl) {
+    var doc = document.createElement('div');
+    doc.innerHTML = html;
+    function accepted(raw) {
+        var url = absolute(String(raw || '').replace(/&amp;/g, '&'), pageUrl);
+        if (!url || !/^https?:\/\/anitube\.in\.ua\//i.test(url)) return '';
+        if (!/\/uploads\/(?:mini\/)?full-news-poster\//i.test(url)) return '';
+        if (!/\.(?:jpe?g|png|webp)(?:[?#]|$)/i.test(url)) return '';
+        return url;
+    }
+    var links = doc.querySelectorAll('a[href*="/uploads/mini/full-news-poster/"], a[href*="/uploads/full-news-poster/"]');
+    for (var i = 0; i < links.length; i++) {
+        var linked = accepted(links[i].getAttribute('href'));
+        if (linked) return linked;
+    }
+    var images = doc.querySelectorAll('#dle-content img, #dle-content [data-original], #dle-content [data-src]');
+    for (var j = 0; j < images.length; j++) {
+        var node = images[j];
+        var raw = node.getAttribute('data-original') || node.getAttribute('data-src') ||
+            node.getAttribute('data-lazy-src') || node.getAttribute('src');
+        var image = accepted(raw);
+        if (image) return image;
+    }
+    return '';
+}
 
     function addStyle() {
         if (document.getElementById(STYLE)) return;
@@ -139,6 +165,13 @@
             if (link && link.querySelector) scopes.push(link);
             scopes.push(article);
             for (var s = 0; s < scopes.length; s++) {
+                var posterLinks = scopes[s].querySelectorAll('a[href*="/uploads/mini/full-news-poster/"], a[href*="/uploads/full-news-poster/"]');
+                for (var a = 0; a < posterLinks.length; a++) {
+                    var linked = absolute(posterLinks[a].getAttribute('href') || '', BASE);
+                    if (/^https?:\/\/anitube\.in\.ua\//i.test(linked) &&
+                        /\/uploads\/(?:mini\/)?full-news-poster\//i.test(linked) &&
+                        /\.(?:jpe?g|png|webp)(?:[?#]|$)/i.test(linked)) return linked;
+                }
                 var nodes = scopes[s].querySelectorAll('img, source, [style*="background-image"]');
                 for (var n = 0; n < nodes.length; n++) {
                     var url = imageUrl(nodes[n]);
@@ -423,31 +456,6 @@
                 grid.append(card);
             });
             syncNavigation(false);
-        }
-        function detailPoster(html, pageUrl) {
-            var doc = document.createElement('div');
-            doc.innerHTML = html;
-            function accepted(raw) {
-                var url = absolute(String(raw || '').replace(/&amp;/g, '&'), pageUrl);
-                if (!url || !/^https?:\/\/anitube\.in\.ua\//i.test(url)) return '';
-                if (!/\/uploads\/(?:mini\/)?full-news-poster\//i.test(url)) return '';
-                if (!/\.(?:jpe?g|png|webp)(?:[?#]|$)/i.test(url)) return '';
-                return url;
-            }
-            var links = doc.querySelectorAll('a[href*="/uploads/mini/full-news-poster/"], a[href*="/uploads/full-news-poster/"]');
-            for (var i = 0; i < links.length; i++) {
-                var linked = accepted(links[i].getAttribute('href'));
-                if (linked) return linked;
-            }
-            var images = doc.querySelectorAll('#dle-content img, #dle-content [data-original], #dle-content [data-src]');
-            for (var j = 0; j < images.length; j++) {
-                var node = images[j];
-                var raw = node.getAttribute('data-original') || node.getAttribute('data-src') ||
-                    node.getAttribute('data-lazy-src') || node.getAttribute('src');
-                var image = accepted(raw);
-                if (image) return image;
-            }
-            return '';
         }
         function recoverMissingPosters(items, sequence, done) {
             var queue = items.filter(function (item) { return !item.image; }), running = 0, completed = 0, total = queue.length;
