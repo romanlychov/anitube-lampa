@@ -630,6 +630,7 @@ function detailPoster(html, pageUrl) {
                     var img = $(this).data('atl-poster');
                     if (img) img.attr('src', url).removeClass('atl-missing').off('error').on('error', function () {
                         $(this).addClass('atl-missing');
+                        recoverExternalPoster(item);
                     });
                 }
             });
