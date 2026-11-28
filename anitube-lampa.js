@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.0';
+    var VERSION = '0.3.1';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0300-style';
+    var STYLE = 'anitube-lampa-v0310-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -132,7 +132,12 @@ function posterUrl(raw, base) {
         var options = { dataType: 'text', timeout: 25000, headers: headers || {} };
         if (requestOptions) Object.keys(requestOptions).forEach(function (key) { options[key] = requestOptions[key]; });
         network.native(url, function (data) {
-            success(String(data || ''));
+            var body = String(data || '');
+            if (/Error\s*1015|You are being rate limited|Access denied \| .*Cloudflare|used Cloudflare to restrict access/i.test(body)) {
+                failure('AniTube тимчасово обмежив запити через Cloudflare (помилка 1015). Зачекайте перед наступною спробою.', null);
+                return;
+            }
+            success(body);
         }, function (xhr, error) {
             var message = network.errorDecode ? network.errorDecode(xhr, error) : 'Помилка мережі';
             failure(message || 'Не вдалося завантажити сторінку', xhr || null);
@@ -397,8 +402,7 @@ function posterUrl(raw, base) {
     function ListScreen(object) {
         var self = this;
         var net = new Lampa.Reguest();
-        var posterNet = new Lampa.Reguest();
-        var scroll = new Lampa.Scroll({ mask: true, over: true });
+         var scroll = new Lampa.Scroll({ mask: true, over: true });
         var root = $('<div class="atl-wrap"><div class="atl-head"><div class="atl-title">AniTube</div><button type="button" class="atl-button selector atl-refresh">Оновити</button></div><form class="atl-search"><input class="atl-query selector" type="text" placeholder="Знайти аніме…" readonly><button class="atl-button selector atl-search-submit" type="submit">Пошук</button></form><div class="atl-status">Завантаження каталогу AniTube…</div><div class="atl-grid"></div><div class="atl-actions"></div></div>');
         var grid = root.find('.atl-grid');
         var status = root.find('.atl-status');
@@ -456,32 +460,11 @@ function posterUrl(raw, base) {
                 }
             });
         }
-        function recoverMissingPosters(items, sequence, done) {
-            var queue = items.filter(function (item) { return !item.image; });
-            var running = 0, completed = 0, total = queue.length;
-            function pump() {
-                if (!alive || sequence !== loadSequence) return;
-                while (running < 2 && queue.length) (function (item) {
-                    running++;
-                    requestText(posterNet, item.url, function (html) {
-                        if (alive && sequence === loadSequence) {
-                            var url = detailPoster(html, item.url);
-                            if (url) applyPoster(item, url);
-                        }
-                        running--; completed++; pump();
-                    }, function () { running--; completed++; pump(); });
-                }(queue.shift()));
-                if (!running && !queue.length && done) done({total:total,completed:completed});
-            }
-            if (!total) { if (done) done({total:0,completed:0}); } else pump();
-        }
-
-                function load(url, homeFallbackTried) {
+                 function load(url, homeFallbackTried) {
             currentUrl = url;
             nextUrl = '';
             var sequence = ++loadSequence;
-            posterNet.clear();
-            status.text('Завантаження каталогу AniTube…');
+             status.text('Завантаження каталогу AniTube…');
             grid.empty();
             root.find('.atl-actions').empty();
             var searchHeaders = query ? { 'Referer': BASE + 'anime/', 'X-Requested-With': 'XMLHttpRequest' } : {};
@@ -498,10 +481,7 @@ function posterUrl(raw, base) {
                 nextUrl = parseNext(html, url);
                 if (!items.length) { render(items); return; }
                 render(items);
-                status.text('Знайдено ' + items.length + ' тайтлів. Перевіряю обкладинки на сторінках AniTube…');
-                recoverMissingPosters(items, sequence, function (result) {
-                    if (alive && sequence === loadSequence) status.text('Знайдено ' + items.length + ' тайтлів. Додатково перевірено сторінок: ' + result.completed + '.');
-                });
+                status.text('Знайдено тайтлів: ' + items.length + '. Відсутні обкладинки не завантажуються окремими запитами, щоб не перевантажувати AniTube.');
                 if (nextUrl) {
                     var more = $('<button type="button" class="atl-button selector">Наступна сторінка</button>');
                     more.on('hover:focus', function () { focusScroll(this); });
@@ -577,13 +557,12 @@ function posterUrl(raw, base) {
         };
         this.stop = function () {};
         this.render = function () { return scroll.render(true); };
-        this.destroy = function () { alive = false; net.clear(); posterNet.clear(); scroll.destroy(); root.remove(); };
+        this.destroy = function () { alive = false; net.clear(); scroll.destroy(); root.remove(); };
     }
 
     function DetailScreen(object) {
         var net = new Lampa.Reguest();
-        var relatedNet = new Lampa.Reguest();
-        var item = object.item || { title: object.title, url: object.url };
+         var item = object.item || { title: object.title, url: object.url };
         var scroll = new Lampa.Scroll({ mask: true, over: true });
         var root = $('<div class="atl-wrap atl-detail"><div class="atl-title"></div><div class="atl-status">Завантаження інформації…</div><div class="atl-meta"></div><div class="atl-player"><div class="atl-player-heading">Плеєр FenixPlay</div><div class="atl-player-status">Підготовка оригінального плеєра FenixPlay.</div><div class="atl-player-screen"></div></div><div class="atl-actions"></div><div class="atl-clear"></div></div>');
         var status = root.find('.atl-status');
@@ -604,6 +583,11 @@ function posterUrl(raw, base) {
         }
 
         function focusScroll(element) { scroll.update(element); }
+
+        var backButton = $('<button type="button" class="atl-button selector atl-back">Повернутися до каталогу</button>');
+        backButton.on('hover:focus', function () { focusScroll(this); });
+        backButton.on('hover:enter click', function () { Lampa.Activity.backward(); });
+        actions.append(backButton);
 
         function showFenixPlayer() {
             playerScreen.empty().css({display:'block',padding:0});
@@ -691,45 +675,6 @@ function posterUrl(raw, base) {
             if (added) {
                 var heading = $('<div class="atl-meta"></div>').text('Інші сезони та пов’язані частини');
                 actions.prepend(heading);
-            } else if (baseTitle.length >= 3) {
-                // Якщо сторінка не містить явного блоку пов'язаних публікацій,
-                // шукаємо інші публікації з тією самою назвою через пошук AniTube.
-                var relatedQuery = baseTitle === 'one piece' ? 'Ван Піс' : (baseTitle === 'naruto' ? 'Наруто' : baseTitle);
-                var searchUrl = BASE + 'anime/?do=search&subaction=search&story=' + encodeURIComponent(relatedQuery);
-                requestText(relatedNet, searchUrl, function (searchHtml) {
-                    if (!alive) return;
-                    var matches = parseCards(searchHtml);
-                    var searchBase = baseTitle;
-                    var count = 0;
-                    matches.forEach(function (match) {
-                        if (!match.url || match.url === item.url) return;
-                        var candidate = relatedBaseTitle(match.title);
-                        if (!candidate || candidate !== searchBase) return;
-                        if (seen[match.url]) return;
-                        seen[match.url] = true;
-                        relatedSeasons.push({ title: cleanTitle(match.title), url: match.url });
-                        var button = $('<button type="button" class="atl-button selector"></button>').text(cleanTitle(match.title));
-                        button.on('hover:focus', function () { focusScroll(this); });
-                        button.on('hover:enter click', (function (seasonUrl, seasonTitle) {
-                            return function () {
-                                Lampa.Activity.push({
-                                    url: seasonUrl,
-                                    title: seasonTitle,
-                                    component: DETAIL,
-                                    page: 1,
-                                    item: { title: seasonTitle, url: seasonUrl },
-                                    movie: object.movie || null
-                                });
-                            };
-                        }(match.url, cleanTitle(match.title))));
-                        actions.append(button);
-                        count++;
-                    });
-                    if (count) {
-                        actions.prepend($('<div class="atl-meta"></div>').text('Інші сезони та пов’язані частини'));
-                        syncNavigation(true);
-                    }
-                }, function () {}, { 'Referer': BASE + 'anime/', 'X-Requested-With': 'XMLHttpRequest' }, null, { type: 'POST' });
             }
         }
         var htmlCache = '';
@@ -813,11 +758,11 @@ function posterUrl(raw, base) {
                 back: function () { Lampa.Activity.backward(); }
             });
             Lampa.Controller.toggle('content');
-            syncNavigation(false);
+            syncNavigation(true);
         };
         this.stop = function () {};
         this.render = function () { return scroll.render(true); };
-        this.destroy = function () { alive = false; net.clear(); relatedNet.clear(); scroll.destroy(); root.remove(); };
+        this.destroy = function () { alive = false; net.clear(); scroll.destroy(); root.remove(); };
     }
 
     function PlayerScreen(object) {
