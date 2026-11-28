@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.2.23';
+    var VERSION = '0.3.0';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0223-style';
+    var STYLE = 'anitube-lampa-v0300-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -24,191 +24,73 @@
         try { return new URL(url, base || BASE).href; } catch (e) { return ''; }
     }
 
-function detailPoster(html, pageUrl) {
-    var doc = document.createElement('div');
-    doc.innerHTML = html;
-    function accepted(raw) {
-        var url = absolute(String(raw || '').replace(/&amp;/g, '&'), pageUrl);
-        if (!url || !/^https?:\/\/anitube\.in\.ua\//i.test(url)) return '';
-        if (!/\/uploads\/(?:mini\/)?full-news-poster\//i.test(url)) return '';
-        if (!/\.(?:jpe?g|png|webp)(?:[?#]|$)/i.test(url)) return '';
+function posterUrl(raw, base) {
+        raw = String(raw || '').trim().replace(/&amp;/g, '&').replace(/\\\//g, '/');
+        if (!raw || /^(?:data:|blob:|javascript:)/i.test(raw)) return '';
+        var url = absolute(raw, base || BASE);
+        if (!url) return '';
+        var host;
+        try { host = new URL(url).hostname.toLowerCase(); } catch (e) { return ''; }
+        if (host !== 'anitube.in.ua' && host !== 'www.anitube.in.ua') return '';
+        if (!/\/uploads\//i.test(url) || !/\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(url)) return '';
         return url;
     }
-    var links = doc.querySelectorAll('a[href*="/uploads/mini/full-news-poster/"], a[href*="/uploads/full-news-poster/"]');
-    for (var i = 0; i < links.length; i++) {
-        var linked = accepted(links[i].getAttribute('href'));
-        if (linked) return linked;
-    }
-    var images = doc.querySelectorAll('#dle-content img, #dle-content [data-original], #dle-content [data-src]');
-    for (var j = 0; j < images.length; j++) {
-        var node = images[j];
-        var raw = node.getAttribute('data-original') || node.getAttribute('data-src') ||
-            node.getAttribute('data-lazy-src') || node.getAttribute('src');
-        var image = accepted(raw);
-        if (image) return image;
-    }
-    return '';
-}
-
-    var externalPosterCache = {};
-    var externalPosterPending = {};
-    var externalPosterOrder = [];
-    var externalPosterQueue = [];
-    var externalPosterActive = 0;
-
-    function normalizedAnimeTitle(value) {
-        return String(value || '').toLowerCase().replace(/ё/g, 'е')
-            .replace(/[^a-z0-9\u00c0-\u024f\u0400-\u04ff\u3040-\u30ff\u3400-\u9fff]+/g, '');
-    }
-
-    function rememberExternalPoster(key, value) {
-        if (Object.prototype.hasOwnProperty.call(externalPosterCache, key)) {
-            externalPosterOrder = externalPosterOrder.filter(function (item) { return item !== key; });
+    function posterFromElement(node, base) {
+        if (!node || !node.getAttribute) return '';
+        var attrs = ['data-original','data-src','data-lazy-src','data-original-src','data-image','data-thumb','data-fallback-src','content','src','href'];
+        for (var i = 0; i < attrs.length; i++) {
+            var found = posterUrl(node.getAttribute(attrs[i]), base);
+            if (found) return found;
         }
-        externalPosterCache[key] = value;
-        externalPosterOrder.push(key);
-        while (externalPosterOrder.length > 80) delete externalPosterCache[externalPosterOrder.shift()];
-    }
-
-    function posterRequest(task) {
-        return new Promise(function (resolve, reject) {
-            externalPosterQueue.push({task: task, resolve: resolve, reject: reject});
-            drainPosterRequests();
-        });
-    }
-
-    function drainPosterRequests() {
-        while (externalPosterActive < 2 && externalPosterQueue.length) {
-            (function (entry) {
-                externalPosterActive++;
-                var operation;
-                try { operation = entry.task(); } catch (error) { operation = Promise.reject(error); }
-                Promise.resolve(operation).then(entry.resolve, entry.reject).then(function () {
-                    externalPosterActive--;
-                    drainPosterRequests();
-                });
-            }(externalPosterQueue.shift()));
+        var sets = ['data-srcset','data-lazy-srcset','data-original-srcset','srcset'];
+        for (var j = 0; j < sets.length; j++) {
+            var values = String(node.getAttribute(sets[j]) || '').split(',');
+            for (var k = values.length - 1; k >= 0; k--) {
+                var candidate = posterUrl(values[k].trim().split(/\s+/)[0], base);
+                if (candidate) return candidate;
+            }
         }
+        var style = String(node.getAttribute('style') || '');
+        var match = style.match(/background-image\s*:\s*url\(["']?([^"')]+)["']?\)/i);
+        return match ? posterUrl(match[1], base) : '';
     }
-
-    function fetchPosterJson(url, options) {
-        return posterRequest(function () {
-            if (typeof fetch !== 'function') return Promise.reject(new Error('fetch is unavailable'));
-            options = options || {};
-            var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            var requestOptions = {
-                method: options.method || 'GET',
-                headers: options.headers || {},
-                body: options.body
-            };
-            if (controller) requestOptions.signal = controller.signal;
-            var timer;
-            var timeout = new Promise(function (resolve, reject) {
-                timer = setTimeout(function () {
-                    if (controller) controller.abort();
-                    reject(new Error('poster lookup timeout'));
-                }, 7000);
-            });
-            return Promise.race([fetch(url, requestOptions).then(function (response) {
-                if (!response.ok) throw new Error('poster lookup HTTP ' + response.status);
-                return response.json();
-            }), timeout]).then(function (payload) {
-                clearTimeout(timer);
-                return payload;
-            }).catch(function (error) {
-                clearTimeout(timer);
-                throw error;
-            });
-        });
+    function posterInScope(scope, base) {
+        if (!scope || !scope.querySelectorAll) return '';
+        var selectors = ['a[href*="/uploads/"]','[itemprop="image"]','.story_post img','.story_post a','.poster img','.poster a','.cover img','.cover a','img','source','[style*="background-image"]'];
+        for (var s = 0; s < selectors.length; s++) {
+            var nodes = scope.querySelectorAll(selectors[s]);
+            for (var n = 0; n < nodes.length; n++) {
+                var value = posterFromElement(nodes[n], base);
+                if (value) return value;
+            }
+        }
+        return '';
     }
-
-    function animeTitleMatches(row, wanted) {
-        var names = [];
-        ['title', 'title_english', 'title_japanese'].forEach(function (key) {
-            if (row && row[key]) names.push(row[key]);
-        });
-        (row && row.titles || []).forEach(function (entry) { if (entry && entry.title) names.push(entry.title); });
-        (row && row.title_synonyms || []).forEach(function (value) { names.push(value); });
-        var title = row && row.title || {};
-        if (typeof title === 'object') {
-            ['romaji', 'english', 'native'].forEach(function (key) { if (title[key]) names.push(title[key]); });
+    function detailPoster(html, pageUrl) {
+        var doc = document.createElement('div');
+        doc.innerHTML = html;
+        var metas = doc.querySelectorAll('meta[property="og:image"],meta[name="twitter:image"],meta[property="twitter:image"],meta[itemprop="image"]');
+        for (var m = 0; m < metas.length; m++) {
+            var metaUrl = posterFromElement(metas[m], pageUrl);
+            if (metaUrl) return metaUrl;
         }
-        (row && row.synonyms || []).forEach(function (value) { names.push(value); });
-        return names.some(function (name) {
-            var normalized = normalizedAnimeTitle(name);
-            return normalized && wanted.indexOf(normalized) >= 0;
-        });
+        var content = doc.querySelector('#dle-content');
+        if (content) {
+            var preferred = content.querySelector('.story_post,.poster,.cover,[itemprop="image"]');
+            if (preferred) {
+                var preferredUrl = posterFromElement(preferred, pageUrl) || posterInScope(preferred, pageUrl);
+                if (preferredUrl) return preferredUrl;
+            }
+            var direct = posterInScope(content, pageUrl);
+            if (direct) return direct;
+        }
+        return posterInScope(doc, pageUrl);
     }
-
-    function posterFromJikan(row) {
-        var images = row && row.images || {};
-        return images.jpg && (images.jpg.large_image_url || images.jpg.image_url) ||
-            images.webp && (images.webp.large_image_url || images.webp.image_url) || '';
-    }
-
-    function externalPoster(item) {
-        var names = [item && item.title, item && item.alternateTitle, item && item.originalTitle];
-        var wanted = [];
-        names.forEach(function (name) {
-            var normalized = normalizedAnimeTitle(name);
-            if (normalized && wanted.indexOf(normalized) < 0) wanted.push(normalized);
-        });
-        var baseTitle = relatedBaseTitle(item && item.title || '');
-        var normalizedBase = normalizedAnimeTitle(baseTitle);
-        if (normalizedBase && wanted.indexOf(normalizedBase) < 0) wanted.push(normalizedBase);
-        if (!wanted.length) return Promise.resolve('');
-        var key = wanted.slice().sort().join('|');
-        if (Object.prototype.hasOwnProperty.call(externalPosterCache, key)) {
-            return Promise.resolve(externalPosterCache[key] || '');
-        }
-        if (externalPosterPending[key]) return externalPosterPending[key];
-
-        var queries = [];
-        names.forEach(function (name) {
-            var value = String(name || '').trim();
-            if (value && queries.indexOf(value) < 0) queries.push(value);
-        });
-        if (baseTitle && queries.indexOf(baseTitle) < 0) queries.push(baseTitle);
-        queries = queries.slice(0, 2);
-
-        function jikan(index) {
-            if (index >= queries.length) return Promise.resolve('');
-            var url = 'https://api.jikan.moe/v4/anime?q=' + encodeURIComponent(queries[index]) + '&limit=5';
-            return fetchPosterJson(url).then(function (payload) {
-                var rows = payload && payload.data || [];
-                var match = rows.filter(function (row) { return animeTitleMatches(row, wanted); })[0];
-                var poster = posterFromJikan(match);
-                return poster || jikan(index + 1);
-            }).catch(function () { return jikan(index + 1); });
-        }
-
-        function aniList(index) {
-            if (index >= queries.length) return Promise.resolve('');
-            var query = 'query ($search: String) { Page(perPage: 8) { media(search: $search, type: ANIME) { title { romaji english native } synonyms coverImage { extraLarge large } } } }';
-            return fetchPosterJson('https://graphql.anilist.co', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-                body: JSON.stringify({query: query, variables: {search: queries[index]}})
-            }).then(function (payload) {
-                var rows = payload && payload.data && payload.data.Page && payload.data.Page.media || [];
-                var match = rows.filter(function (row) { return animeTitleMatches(row, wanted); })[0];
-                var cover = match && match.coverImage || {};
-                return cover.extraLarge || cover.large || aniList(index + 1);
-            }).catch(function () { return aniList(index + 1); });
-        }
-
-        externalPosterPending[key] = jikan(0).then(function (url) {
-            return url || aniList(0);
-        }).then(function (url) {
-            delete externalPosterPending[key];
-            rememberExternalPoster(key, url || null);
-            return url || '';
-        }).catch(function () {
-            delete externalPosterPending[key];
-            rememberExternalPoster(key, null);
-            return '';
-        });
-        return externalPosterPending[key];
+    var posterCache = {};
+    function cachePoster(url, value) {
+        posterCache[url] = value || '';
+        var keys = Object.keys(posterCache);
+        if (keys.length > 120) delete posterCache[keys[0]];
     }
 
     function addStyle() {
@@ -288,104 +170,51 @@ function detailPoster(html, pageUrl) {
     function parseCards(html) {
         var doc = document.createElement('div');
         doc.innerHTML = html;
+        var content = doc.querySelector('#dle-content') || doc;
         var found = [], seen = {};
-        function imageUrl(node) {
-            if (!node) return '';
-            function valid(raw) {
-                raw = String(raw || '').trim().replace(/^url\(["']?|["']?\)$/g, '');
-                if (!raw || /^(?:data:|blob:|javascript:)/i.test(raw)) return '';
-                var url = absolute(raw, BASE);
-                if (!url || !/^https?:\/\//i.test(url)) return '';
-                if (!/^https?:\/\/anitube\.in\.ua\//i.test(url)) return '';
-                if (!/\/uploads\/(?:mini\/)?full-news-poster\//i.test(url)) return '';
-                if (!/\.(?:jpe?g|png|webp)(?:[?#]|$)/i.test(url)) return '';
-                return url;
-            }
-            var attrs = ['data-original','data-src','data-lazy-src','data-original-src','data-image','data-thumb','data-fallback-src','src'];
-            for (var i = 0; i < attrs.length; i++) {
-                var value = valid(node.getAttribute(attrs[i]));
-                if (value) return value;
-            }
-            var sets = ['data-srcset','data-lazy-srcset','data-original-srcset','srcset'];
-            for (var j = 0; j < sets.length; j++) {
-                var set = String(node.getAttribute(sets[j]) || '').split(',');
-                var best = '';
-                for (var k = 0; k < set.length; k++) {
-                    var candidate = valid(set[k].trim().split(/\s+/)[0]);
-                    if (candidate) best = candidate;
-                }
-                if (best) return best;
-            }
-            var style = String(node.getAttribute('style') || '');
-            var match = style.match(/background-image\s*:\s*url\(["']?([^"')]+)["']?\)/i);
-            return match ? valid(match[1]) : '';
+        function articleUrl(link) {
+            var href = absolute(link && link.getAttribute('href'), BASE);
+            if (!href || !/^https?:\/\/(?:www\.)?anitube\.in\.ua\//i.test(href)) return '';
+            return /\/\d+-[^/]+\.html(?:$|[?#])/i.test(href) ? href : '';
         }
-        function posterFor(article, link) {
-            var preferred = article.querySelector('.story_post, [class*="story_post"], .poster, .cover');
-            var scopes = [];
-            if (preferred) scopes.push(preferred);
-            if (link && link.querySelector) scopes.push(link);
-            scopes.push(article);
-            for (var s = 0; s < scopes.length; s++) {
-                var posterLinks = scopes[s].querySelectorAll('a[href*="/uploads/mini/full-news-poster/"], a[href*="/uploads/full-news-poster/"]');
-                for (var a = 0; a < posterLinks.length; a++) {
-                    var linked = absolute(posterLinks[a].getAttribute('href') || '', BASE);
-                    if (/^https?:\/\/anitube\.in\.ua\//i.test(linked) &&
-                        /\/uploads\/(?:mini\/)?full-news-poster\//i.test(linked) &&
-                        /\.(?:jpe?g|png|webp)(?:[?#]|$)/i.test(linked)) return linked;
-                }
-                var nodes = scopes[s].querySelectorAll('img, source, [style*="background-image"]');
-                for (var n = 0; n < nodes.length; n++) {
-                    var url = imageUrl(nodes[n]);
-                    if (url) return url;
+        function scopeFor(link) {
+            var scope = link;
+            for (var depth = 0; depth < 7 && scope && scope.parentNode; depth++) {
+                scope = scope.parentNode;
+                if (!scope.querySelectorAll) continue;
+                var cls = String(scope.className || '');
+                if (scope.tagName === 'ARTICLE' || /(?:story|shortstory|catalog|item|card|news)/i.test(cls)) return scope;
+            }
+            return link.parentNode || link;
+        }
+        function addLink(link) {
+            var href = articleUrl(link);
+            if (!href || seen[href]) return;
+            var scope = scopeFor(link);
+            var heading = scope.querySelector ? scope.querySelector('h1,h2[itemprop="name"],h2,h3,h4,[itemprop="name"]') : null;
+            var title = cleanTitle((heading && heading.textContent) || link.getAttribute('title') || link.getAttribute('aria-label') || link.textContent || '');
+            if (!title || title.length < 2 || title.length > 180) return;
+            var image = posterInScope(scope, href);
+            if (!image) {
+                var parent = scope;
+                for (var depth = 0; depth < 3 && parent && parent.parentNode && !image; depth++) {
+                    parent = parent.parentNode;
+                    image = posterInScope(parent, href);
                 }
             }
-            return '';
-        }
-        // Фактична структура AniTube/DLE: один article.story на кожен тайтл.
-        var articles = doc.querySelectorAll('#dle-content article.story, article.story');
-        for (var a = 0; a < articles.length; a++) {
-            var article = articles[a];
-            var link = article.querySelector('h2[itemprop="name"] a[href], h2 a[href], a[href*=".html"]');
-            if (!link) continue;
-            var href = absolute(link.getAttribute('href') || '', BASE);
-            if (!href || !/^https?:\/\/anitube\.in\.ua\//i.test(href) ||
-                !/\/\d+-[^/]+\.html(?:$|[?#])/i.test(href) || seen[href]) continue;
-            var heading = article.querySelector('h2[itemprop="name"]') || article.querySelector('h2,h3,h4');
-            var title = cleanTitle((heading && heading.textContent) || link.getAttribute('title') || link.textContent || '');
-            if (!title || title.length < 2 || title.length > 180) continue;
-            var image = posterFor(article, link);
             seen[href] = true;
-            found.push({ title: title, url: href, image: image });
+            found.push({title:title,url:href,image:image});
         }
-        // Резерв для старого шаблону, якщо article.story відсутні.
-        if (!found.length) {
-            var links = doc.querySelectorAll('#dle-content a[href*=".html"], a[href*=".html"]');
-            for (var l = 0; l < links.length; l++) {
-                var itemLink = links[l];
-                var itemHref = absolute(itemLink.getAttribute('href') || '', BASE);
-                if (!itemHref || !/^https?:\/\/anitube\.in\.ua\//i.test(itemHref) ||
-                    !/\/\d+-[^/]+\.html(?:$|[?#])/i.test(itemHref) || seen[itemHref]) continue;
-                var itemTitle = cleanTitle(itemLink.getAttribute('title') || itemLink.textContent || '');
-                if (!itemTitle || itemTitle.length < 2 || itemTitle.length > 180) continue;
-                var scope = itemLink;
-                for (var depth = 0; depth < 4 && scope.parentNode; depth++) {
-                    scope = scope.parentNode;
-                    if (scope.querySelector && scope.querySelector('.story_post, img')) break;
-                }
-                var itemImage = posterFor(scope, itemLink);
-                seen[itemHref] = true;
-                found.push({ title: itemTitle, url: itemHref, image: itemImage });
-            }
+        var articles = content.querySelectorAll('article.story,article,.story,.shortstory');
+        for (var a = 0; a < articles.length; a++) {
+            var links = articles[a].querySelectorAll('a[href]');
+            for (var l = 0; l < links.length; l++) if (articleUrl(links[l])) { addLink(links[l]); break; }
         }
+        var allLinks = content.querySelectorAll('a[href]');
+        for (var i = 0; i < allLinks.length; i++) if (articleUrl(allLinks[i])) addLink(allLinks[i]);
         return found;
     }
-
-    function preloadPosters(items, callback) {
-        // Не робимо окремих перевірочних Image()-запитів: відмова такого запиту
-        // не повинна очищати адресу постера. Завантажує саме елемент картки.
-        callback();
-    }
+    function preloadPosters(items, callback) { if (callback) callback(); }
 
     function parsePlaylist(raw) {
         var data;
@@ -611,10 +440,7 @@ function detailPoster(html, pageUrl) {
                 var card = $('<div tabindex="0" class="atl-card selector"><img class="atl-poster atl-missing" alt=""><div class="atl-name"></div></div>');
                 var poster = card.find('img');
                 card.find('.atl-name').text(item.title);
-                if (item.image) poster.attr('src', item.image).removeClass('atl-missing').on('error', function () {
-                    $(this).addClass('atl-missing');
-                    recoverExternalPoster(item);
-                });
+                if (item.image) poster.attr('src', item.image).removeClass('atl-missing').on('error', function () { $(this).addClass('atl-missing'); });
                 card.data('atl-item-url', item.url); card.data('atl-poster', poster);
                 card.on('hover:focus', function () { focusScroll(this); });
                 card.on('hover:enter click', function () { openItem(item); });
@@ -628,24 +454,13 @@ function detailPoster(html, pageUrl) {
             grid.children('.atl-card').each(function () {
                 if ($(this).data('atl-item-url') === item.url) {
                     var img = $(this).data('atl-poster');
-                    if (img) img.attr('src', url).removeClass('atl-missing').off('error').on('error', function () {
-                        $(this).addClass('atl-missing');
-                        recoverExternalPoster(item);
-                    });
+                    if (img) img.attr('src', url).removeClass('atl-missing');
                 }
             });
         }
-
-        function recoverExternalPoster(item) {
-            if (!item || item.externalPosterTried) return;
-            item.externalPosterTried = true;
-            externalPoster(item).then(function (url) {
-                if (alive && url) applyPoster(item, url);
-            });
-        }
-
         function recoverMissingPosters(items, sequence, done) {
-            var queue = items.filter(function (item) { return !item.image; }), running = 0, completed = 0, total = queue.length;
+            var queue = items.filter(function (item) { return !item.image; });
+            var running = 0, completed = 0, total = queue.length;
             function pump() {
                 if (!alive || sequence !== loadSequence) return;
                 while (running < 2 && queue.length) (function (item) {
@@ -654,20 +469,17 @@ function detailPoster(html, pageUrl) {
                         if (alive && sequence === loadSequence) {
                             var url = detailPoster(html, item.url);
                             if (url) applyPoster(item, url);
-                            else recoverExternalPoster(item);
+                            else cachePoster(item.url, '');
                         }
                         running--; completed++; pump();
-                    }, function () {
-                        if (alive && sequence === loadSequence) recoverExternalPoster(item);
-                        running--; completed++; pump();
-                    });
+                    }, function () { running--; completed++; pump(); });
                 }(queue.shift()));
                 if (!running && !queue.length && done) done({total:total,completed:completed});
             }
             if (!total) { if (done) done({total:0,completed:0}); } else pump();
         }
 
-        function load(url, homeFallbackTried) {
+                function load(url, homeFallbackTried) {
             currentUrl = url;
             nextUrl = '';
             var sequence = ++loadSequence;
@@ -689,7 +501,7 @@ function detailPoster(html, pageUrl) {
                 nextUrl = parseNext(html, url);
                 if (!items.length) { render(items); return; }
                 render(items);
-                status.text('Знайдено ' + items.length + ' тайтлів. Довантажую відсутні постери зі сторінок самих тайтлів…');
+                status.text('Знайдено ' + items.length + ' тайтлів. Перевіряю обкладинки на сторінках AniTube…');
                 recoverMissingPosters(items, sequence, function (result) {
                     if (alive && sequence === loadSequence) status.text('Знайдено ' + items.length + ' тайтлів. Додатково перевірено сторінок: ' + result.completed + '.');
                 });
@@ -933,24 +745,13 @@ function detailPoster(html, pageUrl) {
                 image = $('<img class="atl-detail-poster">');
                 root.find('.atl-title').before(image);
             }
-            image.attr('src', url).off('error').on('error', function () {
-                if (detailExternalTried) return;
-                detailExternalTried = true;
-                externalPoster({title: title}).then(function (fallback) {
-                    if (alive && fallback) setDetailPoster(fallback);
-                });
-            });
+            image.attr('src', url).off('error').on('error', function () { $(this).addClass('atl-missing'); });
         }
-
         function recoverDetailPoster() {
-            if (detailExternalTried) return;
-            detailExternalTried = true;
-            externalPoster({title: title}).then(function (url) {
-                if (alive && url) setDetailPoster(url);
-            });
+            if (item.url && !Object.prototype.hasOwnProperty.call(posterCache, item.url)) posterCache[item.url] = '';
         }
 
-        this.create = function () {
+                this.create = function () {
             requestText(net, item.url, function (html) {
                 if (!alive) return;
                 htmlCache = html;
