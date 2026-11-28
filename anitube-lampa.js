@@ -199,6 +199,13 @@ function posterUrl(raw, base) {
                 var parent = scope;
                 for (var depth = 0; depth < 3 && parent && parent.parentNode && !image; depth++) {
                     parent = parent.parentNode;
+                    var parentLinks = parent.querySelectorAll ? parent.querySelectorAll('a[href]') : [];
+                    var otherCards = false;
+                    for (var p = 0; p < parentLinks.length; p++) {
+                        var otherUrl = articleUrl(parentLinks[p]);
+                        if (otherUrl && otherUrl !== href) { otherCards = true; break; }
+                    }
+                    if (otherCards) break;
                     image = posterInScope(parent, href);
                 }
             }
@@ -736,7 +743,7 @@ function posterUrl(raw, base) {
             }
         }
         var htmlCache = '';
-        var detailExternalTried = false;
+        var detailPosterChecked = false;
 
         function setDetailPoster(url) {
             if (!alive || !url) return;
@@ -747,9 +754,7 @@ function posterUrl(raw, base) {
             }
             image.attr('src', url).off('error').on('error', function () { $(this).addClass('atl-missing'); });
         }
-        function recoverDetailPoster() {
-            if (item.url && !Object.prototype.hasOwnProperty.call(posterCache, item.url)) posterCache[item.url] = '';
-        }
+        function recoverDetailPoster() { detailPosterChecked = true; }
 
                 this.create = function () {
             requestText(net, item.url, function (html) {
