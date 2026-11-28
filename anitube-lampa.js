@@ -841,7 +841,7 @@ function posterUrl(raw, base) {
 
     function addMenu() {
         if ($('.atl-menu-item').length) return;
-        var item = $('<li class="menu__item selector atl-menu-item"><div class="menu__ico"><img src="https://romanlychov.github.io/anitube-lampa/anitube-icon.svg" alt="" style="width:2.5em;height:2.5em;border-radius:50%;object-fit:cover;box-shadow:0 0 .45em #13d9e8"></div><div class="menu__text">AniTube</div></li>');
+        var item = $('<li class="menu__item selector atl-menu-item"><div class="menu__ico"><img src="https://romanlychov.github.io/anitube-lampa/anitube-icon.svg" alt="" style="width:2.5em;height:2.5em;object-fit:contain"></div><div class="menu__text">AniTube</div></li>');
         item.on('hover:enter', function () {
             Lampa.Activity.push({ url: '', title: 'AniTube', component: LIST, page: 1, sourceUrl: BASE + 'f/sort=date/order=desc/page/1/' });
         });
