@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.1';
+    var VERSION = '0.3.2';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0310-style';
+    var STYLE = 'anitube-lampa-v0320-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -116,7 +116,7 @@ function posterUrl(raw, base) {
             + '.atl-player-frame.atl-anitube-frame{height:52em;background:#101722;}'
             + '.atl-open-player{display:block;width:100%;padding:1.1em;text-align:left;background:#152b39;border:1px solid #20aeb2;border-radius:.45em;color:#fff;font-size:1.05em;}'
             + '.atl-full-player{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;width:100%;height:100%;background:#000;}'
-            + '.atl-full-player iframe{display:block;width:100%;height:100%;min-height:100vh;border:0;background:#000;}'
+            + '.atl-full-player iframe{display:block;width:100%;height:100%;min-height:100vh;border:0;background:#000;overflow:auto;}'
             + '.atl-full-player-status{position:absolute;top:1em;left:1em;right:1em;z-index:1;color:#cbd7e2;text-align:center;pointer-events:none;}'
             + '.atl-player-heading{font-size:1.15em;font-weight:600;margin-bottom:.6em;}'
 
@@ -190,8 +190,11 @@ function posterUrl(raw, base) {
             if (!href || seen[href]) return;
             var scope = scopeFor(link);
             var heading = scope.querySelector ? scope.querySelector('h1,h2[itemprop="name"],h2,h3,h4,[itemprop="name"]') : null;
-            var title = cleanTitle((heading && heading.textContent) || link.getAttribute('title') || link.getAttribute('aria-label') || link.textContent || '');
-            if (!title || title.length < 2 || title.length > 180) return;
+            var imageNode = scope.querySelector ? scope.querySelector('img[alt],img[title]') : null;
+            var title = cleanTitle((heading && heading.textContent) || link.getAttribute('title') || link.getAttribute('aria-label') ||
+                (imageNode && (imageNode.getAttribute('alt') || imageNode.getAttribute('title'))) || '');
+            // Не використовуємо повний текст картки: у ньому часто змішані жанри, рік, опис та службові підписи.
+            if (!title || title.length < 2 || title.length > 120 || /(?:жанр:|рік|серій:|озвуч|субтитр|дивитися онлайн)/i.test(title)) return;
             var image = posterInScope(scope, href);
             if (!image) {
                 var parent = scope;
@@ -437,7 +440,7 @@ function posterUrl(raw, base) {
         function render(items) {
             grid.empty();
             if (!items.length) { status.text('На цій сторінці не знайдено карток аніме. Можливо, змінилася структура сайту.'); syncNavigation(false); return; }
-            status.text('Знайдено елементів: ' + items.length);
+            status.text('Каталог');
             items.forEach(function (item) {
                 var card = $('<div tabindex="0" class="atl-card selector"><img class="atl-poster atl-missing" alt=""><div class="atl-name"></div></div>');
                 var poster = card.find('img');
@@ -481,7 +484,7 @@ function posterUrl(raw, base) {
                 nextUrl = parseNext(html, url);
                 if (!items.length) { render(items); return; }
                 render(items);
-                status.text('Знайдено тайтлів: ' + items.length + '. Відсутні обкладинки не завантажуються окремими запитами, щоб не перевантажувати AniTube.');
+                status.text('Тайтлів: ' + items.length);
                 if (nextUrl) {
                     var more = $('<button type="button" class="atl-button selector">Наступна сторінка</button>');
                     more.on('hover:focus', function () { focusScroll(this); });
@@ -591,24 +594,38 @@ function posterUrl(raw, base) {
 
         function showFenixPlayer() {
             playerScreen.empty().css({display:'block',padding:0});
-            var vodUrl = extractVod(htmlCache);
-            if (!vodUrl) {
-                playerStatus.text('На цій сторінці не вдалося знайти адресу плеєра FenixPlay. Пряме відтворення для цього тайтлу поки недоступне.');
-                return;
-            }
-            var button = $('<button type="button" class="atl-open-player selector">Відкрити плеєр FenixPlay на весь екран</button>');
+            // Основний експеримент: завантажуємо оригінальну сторінку AniTube в браузерному iframe.
+            // Її власний код сам ініціалізує FenixPlay, cookies та тимчасові токени.
+            var button = $('<button type="button" class="atl-open-player selector">Відкрити оригінальний плеєр AniTube</button>');
             button.on('hover:focus', function () { focusScroll(this); });
             button.on('hover:enter click', function () {
                 Lampa.Activity.push({
-                    url: vodUrl,
-                    title: title + ' · Плеєр FenixPlay',
+                    url: item.url,
+                    title: title + ' · Оригінальний плеєр AniTube',
                     component: PLAYER,
-                    iframeUrl: vodUrl,
+                    iframeUrl: item.url,
+                    playerKind: 'anitube',
                     movie: object.movie || null
                 });
             });
             playerScreen.append(button);
-            playerStatus.text('Відкривається безпосередньо сторінка FenixPlay, а не вкладена сторінка AniTube. Це перевірка сумісності вбудованого плеєра з телевізором.');
+
+            // Додатковий діагностичний варіант: окремий Fenix /vod/ URL, якщо він присутній у HTML.
+            var vodUrl = extractVod(htmlCache);
+            if (vodUrl) {
+                var direct = $('<button type="button" class="atl-open-player selector">Спробувати відкрити FenixPlay окремо</button>');
+                direct.css('margin-top', '.6em');
+                direct.on('hover:focus', function () { focusScroll(this); });
+                direct.on('hover:enter click', function () {
+                    Lampa.Activity.push({
+                        url: vodUrl, title: title + ' · FenixPlay',
+                        component: PLAYER, iframeUrl: vodUrl, playerKind: 'fenix',
+                        movie: object.movie || null
+                    });
+                });
+                playerScreen.append(direct);
+            }
+            playerStatus.text('Спочатку спробуємо оригінальну сторінку AniTube: відео має запускатися її власним плеєром. Якщо сайт забороняє вбудовування, перевіримо це окремо.');
         }
 
         function addRelatedSeasons(html) {
@@ -766,11 +783,11 @@ function posterUrl(raw, base) {
     }
 
     function PlayerScreen(object) {
-        var root = $('<div class="atl-full-player"><div class="atl-full-player-status">Завантаження плеєра FenixPlay…</div><iframe class="selector" tabindex="0" title="Плеєр FenixPlay" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen scrolling="yes"></iframe></div>');
+        var root = $('<div class="atl-full-player"><div class="atl-full-player-status">Завантаження оригінальної сторінки плеєра…</div><iframe class="selector" tabindex="0" title="Оригінальний плеєр AniTube" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen scrolling="yes"></iframe></div>');
         var frame = root.find('iframe');
         var url = String(object.iframeUrl || object.url || '');
         this.create = function () {
-            frame.on('load', function () { root.find('.atl-full-player-status').remove(); });
+            frame.on('load', function () { root.find('.atl-full-player-status').text('Сторінку завантажено. Якщо відео не видно, сайт може забороняти вбудовування або вимагати взаємодії.'); });
             frame.attr('src', url);
             return root;
         };
