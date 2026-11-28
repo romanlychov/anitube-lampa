@@ -143,6 +143,9 @@ function detailPoster(html, pageUrl) {
             var normalized = normalizedAnimeTitle(name);
             if (normalized && wanted.indexOf(normalized) < 0) wanted.push(normalized);
         });
+        var baseTitle = relatedBaseTitle(item && item.title || '');
+        var normalizedBase = normalizedAnimeTitle(baseTitle);
+        if (normalizedBase && wanted.indexOf(normalizedBase) < 0) wanted.push(normalizedBase);
         if (!wanted.length) return Promise.resolve('');
         var key = wanted.slice().sort().join('|');
         if (Object.prototype.hasOwnProperty.call(externalPosterCache, key)) {
@@ -155,7 +158,6 @@ function detailPoster(html, pageUrl) {
             var value = String(name || '').trim();
             if (value && queries.indexOf(value) < 0) queries.push(value);
         });
-        var baseTitle = relatedBaseTitle(item && item.title || '');
         if (baseTitle && queries.indexOf(baseTitle) < 0) queries.push(baseTitle);
         queries = queries.slice(0, 2);
 
@@ -230,6 +232,7 @@ function detailPoster(html, pageUrl) {
             + '.atl-open-player{display:block;width:100%;padding:1.1em;text-align:left;background:#152b39;border:1px solid #20aeb2;border-radius:.45em;color:#fff;font-size:1.05em;}'
             + '.atl-full-player{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;width:100%;height:100%;background:#000;}'
             + '.atl-full-player iframe{display:block;width:100%;height:100%;min-height:100vh;border:0;background:#000;}'
+            + '.atl-full-player-status{position:absolute;top:1em;left:1em;right:1em;z-index:1;color:#cbd7e2;text-align:center;pointer-events:none;}'
             + '.atl-player-heading{font-size:1.15em;font-weight:600;margin-bottom:.6em;}'
 
             + '.atl-player-status{padding-top:.65em;color:#aebdca;font-size:.9em;line-height:1.45;}'
