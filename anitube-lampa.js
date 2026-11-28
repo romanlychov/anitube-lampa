@@ -86,13 +86,6 @@ function posterUrl(raw, base) {
         }
         return posterInScope(doc, pageUrl);
     }
-    var posterCache = {};
-    function cachePoster(url, value) {
-        posterCache[url] = value || '';
-        var keys = Object.keys(posterCache);
-        if (keys.length > 120) delete posterCache[keys[0]];
-    }
-
     function addStyle() {
         if (document.getElementById(STYLE)) return;
         var css = ''
@@ -221,8 +214,6 @@ function posterUrl(raw, base) {
         for (var i = 0; i < allLinks.length; i++) if (articleUrl(allLinks[i])) addLink(allLinks[i]);
         return found;
     }
-    function preloadPosters(items, callback) { if (callback) callback(); }
-
     function parsePlaylist(raw) {
         var data;
         try { data = JSON.parse(raw); } catch (e) { data = null; }
@@ -476,7 +467,6 @@ function posterUrl(raw, base) {
                         if (alive && sequence === loadSequence) {
                             var url = detailPoster(html, item.url);
                             if (url) applyPoster(item, url);
-                            else cachePoster(item.url, '');
                         }
                         running--; completed++; pump();
                     }, function () { running--; completed++; pump(); });
@@ -743,7 +733,6 @@ function posterUrl(raw, base) {
             }
         }
         var htmlCache = '';
-        var detailPosterChecked = false;
 
         function setDetailPoster(url) {
             if (!alive || !url) return;
@@ -754,9 +743,7 @@ function posterUrl(raw, base) {
             }
             image.attr('src', url).off('error').on('error', function () { $(this).addClass('atl-missing'); });
         }
-        function recoverDetailPoster() { detailPosterChecked = true; }
-
-                this.create = function () {
+        this.create = function () {
             requestText(net, item.url, function (html) {
                 if (!alive) return;
                 htmlCache = html;
@@ -770,7 +757,6 @@ function posterUrl(raw, base) {
                     title = cleanTitle(pageTitle.getAttribute('title') || pageTitle.textContent);
                     root.find('.atl-title').text(title);
                 }
-                if (!detailPosterUrl) recoverDetailPoster();
                 var description = '';
                 var headings = doc.querySelectorAll('#dle-content h1, #dle-content h2, #dle-content h3');
                 for (var h = 0; h < headings.length && !description; h++) {
