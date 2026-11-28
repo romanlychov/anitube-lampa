@@ -923,6 +923,31 @@ function detailPoster(html, pageUrl) {
             }
         }
         var htmlCache = '';
+        var detailExternalTried = false;
+
+        function setDetailPoster(url) {
+            if (!alive || !url) return;
+            var image = root.find('.atl-detail-poster');
+            if (!image.length) {
+                image = $('<img class="atl-detail-poster">');
+                root.find('.atl-title').before(image);
+            }
+            image.attr('src', url).off('error').on('error', function () {
+                if (detailExternalTried) return;
+                detailExternalTried = true;
+                externalPoster({title: title}).then(function (fallback) {
+                    if (alive && fallback) setDetailPoster(fallback);
+                });
+            });
+        }
+
+        function recoverDetailPoster() {
+            if (detailExternalTried) return;
+            detailExternalTried = true;
+            externalPoster({title: title}).then(function (url) {
+                if (alive && url) setDetailPoster(url);
+            });
+        }
 
         this.create = function () {
             requestText(net, item.url, function (html) {
@@ -932,12 +957,13 @@ function detailPoster(html, pageUrl) {
                 doc.innerHTML = html;
                 var pageTitle = doc.querySelector('#dle-content h1, #dle-content h2[itemprop="name"], h1[itemprop="name"], h1');
                 var detailPosterUrl = detailPoster(html, item.url);
-                if (detailPosterUrl) root.find('.atl-title').before($('<img class="atl-detail-poster">').attr('src', detailPosterUrl));
+                if (detailPosterUrl) setDetailPoster(detailPosterUrl);
                 var text = doc.querySelector('#dle-content .story_c_text, #dle-content .fullstory, #dle-content .full-story');
                 if (pageTitle && pageTitle.textContent.trim()) {
                     title = cleanTitle(pageTitle.getAttribute('title') || pageTitle.textContent);
                     root.find('.atl-title').text(title);
                 }
+                if (!detailPosterUrl) recoverDetailPoster();
                 var description = '';
                 var headings = doc.querySelectorAll('#dle-content h1, #dle-content h2, #dle-content h3');
                 for (var h = 0; h < headings.length && !description; h++) {
