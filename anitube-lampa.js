@@ -52,12 +52,22 @@ function detailPoster(html, pageUrl) {
 
     var externalPosterCache = {};
     var externalPosterPending = {};
+    var externalPosterOrder = [];
     var externalPosterQueue = [];
     var externalPosterActive = 0;
 
     function normalizedAnimeTitle(value) {
         return String(value || '').toLowerCase().replace(/ё/g, 'е')
             .replace(/[^a-z0-9\u00c0-\u024f\u0400-\u04ff\u3040-\u30ff\u3400-\u9fff]+/g, '');
+    }
+
+    function rememberExternalPoster(key, value) {
+        if (Object.prototype.hasOwnProperty.call(externalPosterCache, key)) {
+            externalPosterOrder = externalPosterOrder.filter(function (item) { return item !== key; });
+        }
+        externalPosterCache[key] = value;
+        externalPosterOrder.push(key);
+        while (externalPosterOrder.length > 80) delete externalPosterCache[externalPosterOrder.shift()];
     }
 
     function posterRequest(task) {
@@ -191,11 +201,11 @@ function detailPoster(html, pageUrl) {
             return url || aniList(0);
         }).then(function (url) {
             delete externalPosterPending[key];
-            externalPosterCache[key] = url || null;
+            rememberExternalPoster(key, url || null);
             return url || '';
         }).catch(function () {
             delete externalPosterPending[key];
-            externalPosterCache[key] = null;
+            rememberExternalPoster(key, null);
             return '';
         });
         return externalPosterPending[key];
