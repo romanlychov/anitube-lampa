@@ -765,7 +765,7 @@ function detailPoster(html, pageUrl) {
         var relatedNet = new Lampa.Reguest();
         var item = object.item || { title: object.title, url: object.url };
         var scroll = new Lampa.Scroll({ mask: true, over: true });
-        var root = $('<div class="atl-wrap atl-detail"><div class="atl-title"></div><div class="atl-status">Завантаження інформації…</div><div class="atl-meta"></div><div class="atl-player"><div class="atl-player-heading">Оригінальний плеєр AniTube</div><div class="atl-player-status">Завантажую сторінку AniTube з її власним плеєром.</div><div class="atl-player-screen"></div></div><div class="atl-actions"></div><div class="atl-clear"></div></div>');
+        var root = $('<div class="atl-wrap atl-detail"><div class="atl-title"></div><div class="atl-status">Завантаження інформації…</div><div class="atl-meta"></div><div class="atl-player"><div class="atl-player-heading">Плеєр FenixPlay</div><div class="atl-player-status">Підготовка оригінального плеєра FenixPlay.</div><div class="atl-player-screen"></div></div><div class="atl-actions"></div><div class="atl-clear"></div></div>');
         var status = root.find('.atl-status');
         var actions = root.find('.atl-actions');
         var alive = true;
@@ -785,7 +785,7 @@ function detailPoster(html, pageUrl) {
 
         function focusScroll(element) { scroll.update(element); }
 
-        function showAniTubeFrame() {
+        function showFenixPlayer() {
             playerScreen.empty().css({display:'block',padding:0});
             var vodUrl = extractVod(htmlCache);
             if (!vodUrl) {
@@ -962,7 +962,7 @@ function detailPoster(html, pageUrl) {
                 root.find('.atl-meta').text(description.slice(0, 1800));
 
                 addRelatedSeasons(html);
-                showAniTubeFrame();
+                showFenixPlayer();
 
                 // Не створюємо власних селекторів без реального плейлиста: працює оригінальний плеєр AniTube.
             }, function (message) {
@@ -995,7 +995,11 @@ function detailPoster(html, pageUrl) {
         var root = $('<div class="atl-full-player"><div class="atl-full-player-status">Завантаження плеєра FenixPlay…</div><iframe class="selector" tabindex="0" title="Плеєр FenixPlay" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen scrolling="yes"></iframe></div>');
         var frame = root.find('iframe');
         var url = String(object.iframeUrl || object.url || '');
-        this.create = function () { frame.attr('src', url); return root; };
+        this.create = function () {
+            frame.on('load', function () { root.find('.atl-full-player-status').remove(); });
+            frame.attr('src', url);
+            return root;
+        };
         this.start = function () {
             Lampa.Controller.collectionSet(root);
             try { frame[0].contentWindow.focus(); } catch (e) {}
