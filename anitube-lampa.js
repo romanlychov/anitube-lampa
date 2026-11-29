@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.4';
+    var VERSION = '0.3.5';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0340-style';
+    var STYLE = 'anitube-lampa-v0350-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -442,7 +442,10 @@ function posterUrl(raw, base) {
     }
 
     function normalizeFenixMediaUrl(url) {
-        return String(url || '').replace(/https?:\/\/(?:cf-media|media)\.fenixplay\.xyz/ig, 'https://media.fanixplay.xyz');
+        // HAR підтверджує два різні вузли Fenix: media.fenixplay.xyz віддає
+        // playlist.m3u8, а media-vie.fenixplay.xyz — підписані init/segment.
+        // Не переписуємо хост: media.fanixplay.xyz у цьому потоці не підтверджений.
+        return String(url || '');
     }
 
     function fenixWithToken(url, token) {
