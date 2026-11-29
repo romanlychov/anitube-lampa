@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.3';
+    var VERSION = '0.3.4';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0330-style';
+    var STYLE = 'anitube-lampa-v0340-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -403,6 +403,113 @@ function posterUrl(raw, base) {
         return '';
     }
 
+    function decodeBase64UrlJson(value) {
+        try {
+            var raw = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+            while (raw.length % 4) raw += '=';
+            var binary = atob(raw);
+            var bytes = [];
+            for (var i = 0; i < binary.length; i++) bytes.push('%' + ('00' + binary.charCodeAt(i).toString(16)).slice(-2));
+            return JSON.parse(decodeURIComponent(bytes.join('')));
+        } catch (e) { return null; }
+    }
+
+    function extractJsonAssignment(html, marker) {
+        var at = String(html || '').indexOf(marker);
+        if (at < 0) return null;
+        var start = html.indexOf('{', at);
+        if (start < 0) return null;
+        var depth = 0, inString = false, escaped = false;
+        for (var i = start; i < html.length; i++) {
+            var ch = html.charAt(i);
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (ch === '\\') escaped = true;
+                else if (ch === '"') inString = false;
+                continue;
+            }
+            if (ch === '"') inString = true;
+            else if (ch === '{') depth++;
+            else if (ch === '}') {
+                depth--;
+                if (depth === 0) {
+                    try { return JSON.parse(html.slice(start, i + 1)); }
+                    catch (e) { return null; }
+                }
+            }
+        }
+        return null;
+    }
+
+    function normalizeFenixMediaUrl(url) {
+        return String(url || '').replace(/https?:\/\/(?:cf-media|media)\.fenixplay\.xyz/ig, 'https://media.fanixplay.xyz');
+    }
+
+    function fenixWithToken(url, token) {
+        url = normalizeFenixMediaUrl(url);
+        if (!url || !token || /[?&]token=/.test(url)) return url;
+        var hash = '', hashAt = url.indexOf('#');
+        if (hashAt > -1) { hash = url.slice(hashAt); url = url.slice(0, hashAt); }
+        return url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(token) + hash;
+    }
+
+    function resolveFenixVod(vodUrl, network, success, failure) {
+        var meta = decodeJwtPayload(vodUrl);
+        if (!meta || !meta.s || !meta.e) {
+            failure('Не вдалося прочитати ідентифікатор серії з Fenix URL');
+            return;
+        }
+
+        requestText(network, vodUrl, function (html) {
+            var playlist = extractJsonAssignment(html, 'window.FENIX_PLAYLIST');
+            var access = extractJsonAssignment(html, 'window.FENIX_MEDIA_ACCESS');
+            var mediaToken = access && access.token;
+            var list = playlist && (playlist.episodes || []).concat(playlist.mini_episodes || []);
+            if (list && list.length && mediaToken) {
+                var episode = null;
+                for (var i = 0; i < list.length; i++) {
+                    if (Number(list[i].number || list[i].episode_number || list[i].episode) === Number(meta.e)) {
+                        episode = list[i]; break;
+                    }
+                }
+                success({ episode: episode || list[0], token: mediaToken });
+                return;
+            }
+
+            var jwtList = html.match(/eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+/g) || [];
+            var playback = '', media = '';
+            jwtList.forEach(function (jwt) {
+                var payload = decodeBase64UrlJson(jwt.split('.')[1]);
+                if (!payload) return;
+                if (payload.iss === 'fenix-playback' && payload.k === 'index' && !playback) playback = jwt;
+                else if (payload.role === 'media' && !media) media = jwt;
+            });
+
+            var api = FENIX + 'api/playback/' + encodeURIComponent(meta.s) +
+                '/episodes/' + encodeURIComponent(meta.v || 'tv') + '/' + encodeURIComponent(meta.e);
+            if (!playback) {
+                failure('На сторінці Fenix немає токена доступу до playback API');
+                return;
+            }
+            requestText(network, api, function (raw) {
+                var json;
+                try { json = JSON.parse(raw); } catch (e) { failure('Fenix API повернув не JSON'); return; }
+                var episode = json && (json.episode || (json.data && json.data.episode));
+                if (!episode) { failure('У відповіді Fenix API немає даних серії'); return; }
+                var token = media || json.token || json.media_token ||
+                    (json.media_access && json.media_access.token) ||
+                    (json.data && (json.data.token || json.data.media_token)) || '';
+                success({ episode: episode, token: token });
+            }, function (message) {
+                failure('Не вдалося звернутися до Fenix API: ' + message +
+                    '. Імовірна причина — CORS або перевірка Referer/X-Fenix-Playback.');
+            }, { 'Accept': 'application/json', 'X-Fenix-Playback': playback });
+        }, function (message) {
+            failure('Не вдалося прочитати сторінку Fenix: ' + message +
+                '. Якщо це CORS, потрібен серверний резолвер.');
+        });
+    }
+
     function showNotice(message) {
         if (Lampa.Noty && Lampa.Noty.show) Lampa.Noty.show(message, { time: 5000 });
     }
@@ -599,38 +706,114 @@ function posterUrl(raw, base) {
 
         function showFenixPlayer() {
             playerScreen.empty().css({display:'block',padding:0});
-            // Основний експеримент: завантажуємо оригінальну сторінку AniTube в браузерному iframe.
-            // Її власний код сам ініціалізує FenixPlay, cookies та тимчасові токени.
-            var button = $('<button type="button" class="atl-open-player selector">Відкрити оригінальний плеєр AniTube</button>');
-            button.on('hover:focus', function () { focusScroll(this); });
-            button.on('hover:enter click', function () {
-                Lampa.Activity.push({
-                    url: item.url,
-                    title: title + ' · Оригінальний плеєр AniTube',
-                    component: PLAYER,
-                    iframeUrl: item.url,
-                    playerKind: 'anitube',
-                    movie: object.movie || null
-                });
-            });
-            playerScreen.append(button);
-
-            // Додатковий діагностичний варіант: окремий Fenix /vod/ URL, якщо він присутній у HTML.
+            var episodes = parseEmbeddedPlaylist(htmlCache);
             var vodUrl = extractVod(htmlCache);
-            if (vodUrl) {
-                var direct = $('<button type="button" class="atl-open-player selector">Спробувати відкрити FenixPlay окремо</button>');
-                direct.css('margin-top', '.6em');
-                direct.on('hover:focus', function () { focusScroll(this); });
-                direct.on('hover:enter click', function () {
-                    Lampa.Activity.push({
-                        url: vodUrl, title: title + ' · FenixPlay',
-                        component: PLAYER, iframeUrl: vodUrl, playerKind: 'fenix',
-                        movie: object.movie || null
+            if (!episodes.length && vodUrl) episodes.push({ url: vodUrl, label: 'Відкрити серію' });
+
+            function startDirect(url, label) {
+                var stream = normalizeFenixMediaUrl(url);
+                try {
+                    Lampa.Player.play({
+                        url: stream,
+                        title: title + ' — ' + label,
+                        poster: root.find('.atl-detail-poster').attr('src') || ''
+                    });
+                } catch (e) {
+                    console.log('[AniTube] direct player error', e);
+                    showNotice('Lampa не змогла запустити потік. Перевірте лог AniTube.');
+                }
+            }
+
+            function startResolved(result, label) {
+                var episode = result.episode || {};
+                var token = result.token || '';
+                var tracks = (episode.tracks || []).filter(function (track) {
+                    return track && track.track_type !== 'sub' && (track.hls_url || track.cast_avc_url);
+                });
+                var subtitles = (episode.subtitles || []).filter(function (sub) {
+                    return sub && sub.url && sub.kind !== 'signs' && sub.kind !== 'forced';
+                }).map(function (sub) {
+                    return {
+                        lang: sub.language || 'uk',
+                        label: sub.label || 'Субтитри',
+                        url: fenixWithToken(sub.url, token)
+                    };
+                });
+
+                function playTrack(track) {
+                    var codec = Lampa.Storage.get('anitube_codec', 'avc');
+                    var streamUrl = '';
+                    if (track) streamUrl = (codec === 'avc' && track.cast_avc_url) ? track.cast_avc_url : (track.hls_url || track.cast_avc_url || '');
+                    if (!streamUrl) streamUrl = (codec === 'avc' && episode.cast_avc_url) ? episode.cast_avc_url : (episode.hls_master_url || '');
+                    streamUrl = fenixWithToken(streamUrl, token);
+                    if (!streamUrl) {
+                        showNotice('Fenix не повернув адресу HLS-потоку.');
+                        return;
+                    }
+                    try {
+                        Lampa.Player.play({
+                            url: streamUrl,
+                            title: title + ' — ' + label,
+                            poster: episode.thumbnail_url || '',
+                            subtitles: subtitles
+                        });
+                    } catch (e) {
+                        console.log('[AniTube] player error', e);
+                        showNotice('Помилка запуску HLS у Lampa. Відкрийте лог AniTube.');
+                    }
+                }
+
+                if (tracks.length > 1) {
+                    var items = tracks.map(function (track, index) {
+                        return {
+                            title: (track.label || ('Озвучення ' + (index + 1))) +
+                                (track.language ? ' · ' + track.language : ''),
+                            index: index,
+                            selected: /^(uk|ua|ukr)$/i.test(track.language || '') ||
+                                /укр|ukr|україн/i.test(track.label || '')
+                        };
+                    });
+                    Lampa.Select.show({
+                        title: 'Оберіть озвучення',
+                        items: items,
+                        onSelect: function (choice) {
+                            Lampa.Controller.toggle('content');
+                            playTrack(tracks[choice.index]);
+                        },
+                        onBack: function () { Lampa.Controller.toggle('content'); }
+                    });
+                } else {
+                    playTrack(tracks[0]);
+                }
+            }
+
+            if (!episodes.length) {
+                playerStatus.text('Посилання на серії не знайдено в HTML сторінки. Можливо, AniTube підвантажує плейлист окремим запитом.');
+                return;
+            }
+
+            playerStatus.text('Знайдено серій: ' + episodes.length + '. Виберіть серію для спроби прямого відтворення через Lampa.');
+            episodes.forEach(function (episode, index) {
+                var label = episode.label || ('Серія ' + (index + 1));
+                var button = $('<button type="button" class="atl-open-player selector"></button>').text(label);
+                button.css('margin-top', '.55em');
+                button.on('hover:focus', function () { focusScroll(this); });
+                button.on('hover:enter click', function () {
+                    if (/\.(?:m3u8|mp4)(?:\?|$)/i.test(episode.url)) {
+                        startDirect(episode.url, label);
+                        return;
+                    }
+                    resolveFenixVod(episode.url, net, function (result) {
+                        if (alive) startResolved(result, label);
+                    }, function (message) {
+                        if (alive) {
+                            playerStatus.text(message);
+                            showNotice(message);
+                        }
                     });
                 });
-                playerScreen.append(direct);
-            }
-            playerStatus.text('Спочатку спробуємо оригінальну сторінку AniTube: відео має запускатися її власним плеєром. Якщо сайт забороняє вбудовування, перевіримо це окремо.');
+                playerScreen.append(button);
+            });
         }
 
         function addRelatedSeasons(html) {
