@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.5';
+    var VERSION = '0.3.6';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0350-style';
+    var STYLE = 'anitube-lampa-v0360-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -104,7 +104,20 @@ function posterUrl(raw, base) {
             + '.atl-card.selector.focus{transform:scale(1.025);}'
             + '.atl-status{padding:1em 0;color:#c8d0da;line-height:1.5;}'
             + '.atl-meta{color:#b9c4d0;line-height:1.6;margin:.8em 0;white-space:normal;}'
-            + '.atl-detail img{max-width:13em;max-height:19em;object-fit:contain;float:left;margin:0 1em 1em 0;}'
+            + '.atl-detail-head{display:flex;align-items:flex-start;gap:1.2em;margin:.6em 0 1.2em;min-height:10em;}'
+            + '.atl-detail-poster{display:block;flex:0 0 auto;width:10em;height:14em;max-width:10em;max-height:14em;object-fit:contain;background:#202a35;border-radius:.35em;}'
+            + '.atl-detail-poster.atl-missing{display:none;}'
+            + '.atl-detail-intro{min-width:0;flex:1;}'
+            + '.atl-detail-intro .atl-title{font-size:1.55em;line-height:1.3;white-space:normal;margin:0 0 .8em;}'
+            + '.atl-detail-facts{color:#aebdca;line-height:1.7;white-space:normal;}'
+            + '.atl-section-title{font-size:1.2em;font-weight:600;margin:1.4em 0 .65em;color:#fff;}'
+            + '.atl-detail .atl-meta{margin:.2em 0 1em;white-space:normal;line-height:1.65;color:#d0d9e2;}'
+            + '.atl-detail .atl-actions{margin:.5em 0 1em;}'
+            + '.atl-detail .atl-player-screen{min-height:0;display:flex;flex-direction:column;gap:.55em;background:transparent;border:0;padding:0;margin:0;overflow:visible;text-align:left;}'
+            + '.atl-detail .atl-player-status{padding:.4em 0;color:#aebdca;line-height:1.5;}'
+            + '.atl-detail .atl-episode{margin:.25em 0;}'
+            + '.atl-detail .atl-open-player{margin:.25em 0;padding:1em;}'
+            + '.atl-detail .atl-clear{clear:both;}'
             + '.atl-actions{display:flex;gap:.7em;flex-wrap:wrap;margin-top:1.2em;}'
             + '.atl-episode{display:block;width:100%;text-align:left;margin:.35em 0;background:#202a35;color:#fff;border:1px solid #465565;border-radius:.35em;padding:.85em;}'
             + '.atl-clear{clear:both;}'
@@ -682,7 +695,7 @@ function posterUrl(raw, base) {
         var net = new Lampa.Reguest();
          var item = object.item || { title: object.title, url: object.url };
         var scroll = new Lampa.Scroll({ mask: true, over: true });
-        var root = $('<div class="atl-wrap atl-detail"><div class="atl-title"></div><div class="atl-status">Завантаження інформації…</div><div class="atl-meta"></div><div class="atl-player"><div class="atl-player-heading">Плеєр FenixPlay</div><div class="atl-player-status">Підготовка оригінального плеєра FenixPlay.</div><div class="atl-player-screen"></div></div><div class="atl-actions"></div><div class="atl-clear"></div></div>');
+        var root = $('<div class="atl-wrap atl-detail"><div class="atl-detail-head"><img class="atl-detail-poster atl-missing" alt=""><div class="atl-detail-intro"><div class="atl-title"></div><div class="atl-detail-facts"></div></div></div><div class="atl-status">Завантаження інформації…</div><div class="atl-section-title">Про тайтл</div><div class="atl-meta"></div><div class="atl-section-title atl-seasons-heading" style="display:none">Інші сезони</div><div class="atl-actions"></div><div class="atl-section-title">Серії та озвучення</div><div class="atl-player-status">Завантаження списку серій…</div><div class="atl-player-screen"></div><div class="atl-clear"></div></div>');
         var status = root.find('.atl-status');
         var actions = root.find('.atl-actions');
         var alive = true;
@@ -793,11 +806,12 @@ function posterUrl(raw, base) {
             }
 
             if (!episodes.length) {
-                playerStatus.text('Посилання на серії не знайдено в HTML сторінки. Можливо, AniTube підвантажує плейлист окремим запитом.');
+                playerStatus.text('AniTube не повернув список серій у доступній відповіді. Спробуйте оновити сторінку пізніше.');
+                playerScreen.empty();
                 return;
             }
 
-            playerStatus.text('Знайдено серій: ' + episodes.length + '. Виберіть серію для спроби прямого відтворення через Lampa.');
+            playerStatus.text('Знайдено варіантів відтворення: ' + episodes.length + '. Оберіть серію або озвучення.');
             episodes.forEach(function (episode, index) {
                 var label = episode.label || ('Серія ' + (index + 1));
                 var button = $('<button type="button" class="atl-open-player selector"></button>').text(label);
@@ -883,8 +897,7 @@ function posterUrl(raw, base) {
                 added++;
             }
             if (added) {
-                var heading = $('<div class="atl-meta"></div>').text('Інші сезони та пов’язані частини');
-                actions.prepend(heading);
+                root.find('.atl-seasons-heading').show();
             }
         }
         var htmlCache = '';
@@ -894,8 +907,8 @@ function posterUrl(raw, base) {
             if (!alive || !url) return;
             var image = root.find('.atl-detail-poster');
             if (!image.length) {
-                image = $('<img class="atl-detail-poster">');
-                root.find('.atl-title').before(image);
+                image = root.find('.atl-detail-poster');
+                if (!image.length) return;
             }
             image.attr('src', url).off('error').on('error', function () { $(this).addClass('atl-missing'); });
         }
@@ -914,6 +927,8 @@ function posterUrl(raw, base) {
                     root.find('.atl-title').text(title);
                 }
                 var description = '';
+                var metaDescription = doc.querySelector('meta[name="description"],meta[property="og:description"],meta[name="twitter:description"]');
+                if (metaDescription) description = (metaDescription.getAttribute('content') || '').replace(/\s+/g, ' ').trim();
                 var headings = doc.querySelectorAll('#dle-content h1, #dle-content h2, #dle-content h3');
                 for (var h = 0; h < headings.length && !description; h++) {
                     if (!/^дивитися\s+/i.test((headings[h].textContent || '').replace(/\s+/g, ' ').trim())) continue;
@@ -930,9 +945,11 @@ function posterUrl(raw, base) {
                         if (parts.length) description = parts.join(' ');
                     }
                 }
-                if (!description && text) {
-                    var clean = text.cloneNode(true);
-                    var junk = clean.querySelectorAll('script,style,noscript,iframe,video,source,svg,form,button,pre,code,.story_infa,.rating,.rate,.comments,.related,.related-news,.similar');
+                if (!description) {
+                    var descriptionNode = text || doc.querySelector('#dle-content .story_post, #dle-content .fullstory, #dle-content .full-story, #dle-content [itemprop="description"], #dle-content .description');
+                    if (descriptionNode) {
+                    var clean = descriptionNode.cloneNode(true);
+                    var junk = clean.querySelectorAll('script,style,noscript,iframe,video,source,svg,form,button,pre,code,.story_infa,.rating,.rate,.comments,.related,.related-news,.similar,.playlists-videos');
                     for (var j = 0; j < junk.length; j++) if (junk[j].parentNode) junk[j].parentNode.removeChild(junk[j]);
                     var paragraphsFallback = clean.querySelectorAll('p'), fallbackParts = [];
                     for (var q = 0; q < paragraphsFallback.length; q++) {
@@ -943,8 +960,26 @@ function posterUrl(raw, base) {
                         }
                     }
                     description = fallbackParts.join(' ');
+                    if (!description) {
+                        var plain = (clean.textContent || '').replace(/\s+/g, ' ').trim();
+                        if (plain.length >= 35 && !/(?:function\s*\(|var\s+[A-Za-z_$]|const\s+[A-Za-z_$]|document\.|window\.)/i.test(plain)) description = plain;
+                    }
+                    }
                 }
-                root.find('.atl-meta').text(description.slice(0, 1800));
+                root.find('.atl-meta').text(description ? description.slice(0, 2200) : 'Опис на сторінці AniTube не знайдено.');
+
+                var facts = [];
+                var infoNodes = doc.querySelectorAll('#dle-content .story_infa, #dle-content .story_info, #dle-content .story-info, #dle-content .shortstory-info, #dle-content [itemprop="genre"], #dle-content [itemprop="datePublished"]');
+                for (var fi = 0; fi < infoNodes.length; fi++) {
+                    var fact = (infoNodes[fi].textContent || '').replace(/\s+/g, ' ').trim();
+                    if (fact && fact.length < 500 && facts.indexOf(fact) < 0) facts.push(fact);
+                }
+                if (!facts.length) {
+                    var bodyText = (doc.querySelector('#dle-content') || doc.body || doc).textContent || '';
+                    var factPatterns = [/Рік(?:\s+виходу)?\s+аніме\s*:[^\n|]{1,40}/ig,/Серій\s*:[^\n|]{1,40}/ig,/Категорія\s*:[^\n|]{1,120}/ig,/Переклад\s*:[^\n|]{1,180}/ig];
+                    factPatterns.forEach(function (pattern) { var match; while ((match = pattern.exec(bodyText))) facts.push(match[0].replace(/\s+/g, ' ').trim()); });
+                }
+                root.find('.atl-detail-facts').text(facts.join(' · '));
 
                 addRelatedSeasons(html);
 
@@ -975,7 +1010,7 @@ function posterUrl(raw, base) {
 
                 // Каталог і постери не змінюються; цей запит стосується лише плейлиста відкритого тайтлу.
             }, function (message) {
-                if (alive) status.text('Не вдалося завантажити сторінку аніме: ' + message);
+                if (alive) { status.text('Не вдалося завантажити сторінку аніме: ' + message); playerStatus.text('Не вдалося отримати дані тайтлу.'); }
             });
             return scroll.render(true);
         };
