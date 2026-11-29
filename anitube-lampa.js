@@ -706,7 +706,9 @@ function posterUrl(raw, base) {
 
         function showFenixPlayer() {
             playerScreen.empty().css({display:'block',padding:0});
-            var episodes = parseEmbeddedPlaylist(htmlCache);
+            var episodes = parseEmbeddedPlaylist(htmlCache).concat(parseLegacyPlaylist(htmlCache), playlistEpisodes);
+            var seenEpisodeUrls = {};
+            episodes = episodes.filter(function (episode) { if (!episode.url || seenEpisodeUrls[episode.url]) return false; seenEpisodeUrls[episode.url] = true; return true; });
             var vodUrl = extractVod(htmlCache);
             if (!episodes.length && vodUrl) episodes.push({ url: vodUrl, label: 'Відкрити серію' });
 
@@ -883,6 +885,7 @@ function posterUrl(raw, base) {
             }
         }
         var htmlCache = '';
+        var playlistEpisodes = [];
 
         function setDetailPoster(url) {
             if (!alive || !url) return;
@@ -941,9 +944,33 @@ function posterUrl(raw, base) {
                 root.find('.atl-meta').text(description.slice(0, 1800));
 
                 addRelatedSeasons(html);
-                showFenixPlayer();
 
-                // Не створюємо власних селекторів без реального плейлиста: працює оригінальний плеєр AniTube.
+                // Якщо посилання на серії не вбудовані у сторінку, один раз перевіряємо DLE AJAX-плейлист.
+                // Це той самий endpoint, який використовує штатний playlist.js на AniTube.
+                var inlineFound = parseEmbeddedPlaylist(html).length || parseLegacyPlaylist(html).length || extractVod(html);
+                if (!inlineFound) {
+                    var newsId = (item.url.match(/\/(\d+)-/) || [])[1];
+                    var userHash = (html.match(/dle_login_hash\s*=\s*['"]([^'"]*)['"]/) || [])[1] || '';
+                    if (newsId) {
+                        var playlistApi = BASE + 'engine/ajax/playlists.php?news_id=' + newsId +
+                            '&xfield=playlist&user_hash=' + encodeURIComponent(userHash);
+                        requestText(net, playlistApi, function (rawPlaylist) {
+                            if (!alive) return;
+                            playlistEpisodes = parsePlaylist(rawPlaylist);
+                            if (!playlistEpisodes.length) playlistEpisodes = parseLegacyPlaylist(rawPlaylist);
+                            if (!playlistEpisodes.length) playlistEpisodes = parseEmbeddedPlaylist(rawPlaylist);
+                            showFenixPlayer();
+                        }, function (playlistError) {
+                            console.log('[AniTube] playlist AJAX unavailable:', playlistError);
+                            if (alive) {
+                                playerStatus.text('AniTube не віддав список серій через AJAX (' + playlistError + ').');
+                                showFenixPlayer();
+                            }
+                        }, { 'X-Requested-With': 'XMLHttpRequest' });
+                    } else showFenixPlayer();
+                } else showFenixPlayer();
+
+                // Каталог і постери не змінюються; цей запит стосується лише плейлиста відкритого тайтлу.
             }, function (message) {
                 if (alive) status.text('Не вдалося завантажити сторінку аніме: ' + message);
             });
