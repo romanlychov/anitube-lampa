@@ -910,7 +910,7 @@ function posterUrl(raw, base) {
                 image = root.find('.atl-detail-poster');
                 if (!image.length) return;
             }
-            image.attr('src', url).off('error').on('error', function () { $(this).addClass('atl-missing'); });
+            image.attr('src', url).removeClass('atl-missing').off('error').on('error', function () { $(this).addClass('atl-missing'); });
         }
         this.create = function () {
             requestText(net, item.url, function (html) {
@@ -980,6 +980,7 @@ function posterUrl(raw, base) {
                     factPatterns.forEach(function (pattern) { var match; while ((match = pattern.exec(bodyText))) facts.push(match[0].replace(/\s+/g, ' ').trim()); });
                 }
                 root.find('.atl-detail-facts').text(facts.join(' · '));
+                status.text('Інформацію про тайтл завантажено');
 
                 addRelatedSeasons(html);
 
