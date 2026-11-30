@@ -150,7 +150,11 @@ function posterUrl(raw, base) {
         var options = { dataType: 'text', timeout: 25000, headers: headers || {} };
         if (requestOptions) Object.keys(requestOptions).forEach(function (key) { options[key] = requestOptions[key]; });
         network.native(url, function (data) {
-            var body = String(data || '');
+            var body;
+            if (typeof data === 'string') body = data;
+            else if (data && typeof data === 'object') {
+                try { body = JSON.stringify(data); } catch (e) { body = String(data); }
+            } else body = String(data || '');
             if (/Error\s*1015|You are being rate limited|Access denied \| .*Cloudflare|used Cloudflare to restrict access/i.test(body)) {
                 failure('AniTube тимчасово обмежив запити через Cloudflare (помилка 1015). Зачекайте перед наступною спробою.', null);
                 return;
