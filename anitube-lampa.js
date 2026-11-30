@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.6';
+    var VERSION = '0.3.7';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0360-style';
+    var STYLE = 'anitube-lampa-v0370-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -241,32 +241,55 @@ function posterUrl(raw, base) {
         return found;
     }
     function parsePlaylist(raw) {
-        var data;
-        try { data = JSON.parse(raw); } catch (e) { data = null; }
-        if (!data || !data.success || !data.response) return [];
+        var data = raw;
+        if (typeof raw === 'string') {
+            try { data = JSON.parse(raw); } catch (e) { data = null; }
+        }
+        if (!data || data.success !== true || !data.response) return [];
+
         var doc = document.createElement('div');
         doc.innerHTML = data.response;
-        var entries = doc.querySelectorAll('.playlists-videos li[data-file], li[data-id][data-file], li[data-file]');
+
+        // У відповіді AniTube назви категорій, озвучень і плеєрів
+        // знаходяться в окремих li без data-file. Серії — в li з data-file.
+        var allNodes = doc.querySelectorAll('li[data-id]');
         var labels = {};
-        for (var i = 0; i < entries.length; i++) {
-            var id = entries[i].getAttribute('data-id');
-            labels[id] = (entries[i].textContent || '').split(/\s+/).join(' ').trim();
+        for (var i = 0; i < allNodes.length; i++) {
+            var labelNode = allNodes[i];
+            var id = labelNode.getAttribute('data-id');
+            if (id && !labelNode.hasAttribute('data-file')) {
+                labels[id] = (labelNode.textContent || '').replace(/\s+/g, ' ').trim();
+            }
         }
+
+        var entries = doc.querySelectorAll('li[data-file]');
         var result = [];
         for (var j = 0; j < entries.length; j++) {
             var node = entries[j];
-            var file = node.getAttribute('data-file');
+            var file = String(node.getAttribute('data-file') || '').replace(/&amp;/g, '&').trim();
             if (!file || file === 'false' || file === '0') continue;
-            var idParts = (node.getAttribute('data-id') || '').split('_');
-            var path = [];
-            for (var k = 1; k <= idParts.length; k++) {
-                var prefix = idParts.slice(0, k).join('_');
-                if (labels[prefix]) path.push(labels[prefix]);
-            }
-            var voice = node.getAttribute('data-voice') || '';
-            var label = path.join(' · ') || (node.textContent || '').trim() || ('Серія ' + (result.length + 1));
-            if (voice && label.toLowerCase().indexOf(voice.toLowerCase()) < 0) label += ' · ' + voice;
-            result.push({ url: absolute(file, BASE).replace(/&amp;/g, '&'), label: label });
+
+            var idParts = String(node.getAttribute('data-id') || '').split('_');
+            var category = idParts.length >= 2 ? (labels[idParts.slice(0, 2).join('_')] || '') : '';
+            var voice = idParts.length >= 3 ? (labels[idParts.slice(0, 3).join('_')] || '') : '';
+            var provider = idParts.length >= 4 ? (labels[idParts.slice(0, 4).join('_')] || '') : '';
+            var rawVoice = node.getAttribute('data-voice') || node.getAttribute('data-dub') || '';
+            if (!voice) voice = rawVoice || 'Основне озвучення';
+
+            var episodeLabel = (node.textContent || '').replace(/\s+/g, ' ').trim();
+            if (!episodeLabel) episodeLabel = 'Серія ' + (result.length + 1);
+
+            var url = absolute(file, BASE);
+            if (!url) continue;
+
+            result.push({
+                url: url,
+                label: episodeLabel,
+                category: category || 'ОЗВУЧЕННЯ',
+                voice: voice,
+                provider: provider || '',
+                kind: /субтитр/i.test(category) ? 'subtitles' : 'audio'
+            });
         }
         return result;
     }
@@ -526,6 +549,26 @@ function posterUrl(raw, base) {
         });
     }
 
+    function resolveAshdiVod(vodUrl, network, success, failure) {
+        requestText(network, vodUrl, function (html) {
+            var source = String(html || '').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+            var fileMatch = source.match(/\bfile\s*:\s*(['"])(https?:\/\/[^'"]+)\1/i);
+            if (!fileMatch || !/\.m3u8(?:[?#]|$)/i.test(fileMatch[2])) {
+                failure('ASHDI відкрив сторінку, але адресу HLS-потоку в ній не знайдено.');
+                return;
+            }
+
+            var posterMatch = source.match(/\bposter\s*:\s*(['"])(https?:\/\/[^'"]+)\1/i);
+            success({
+                streamUrl: fileMatch[2],
+                poster: posterMatch ? posterMatch[2] : ''
+            });
+        }, function (message) {
+            failure('Не вдалося прочитати сторінку ASHDI: ' + message +
+                '. Якщо це обмеження доступу браузера, потрібен окремий серверний резолвер.');
+        }, { 'Referer': BASE, 'Accept': 'text/html,application/xhtml+xml' });
+    }
+
     function showNotice(message) {
         if (Lampa.Noty && Lampa.Noty.show) Lampa.Noty.show(message, { time: 5000 });
     }
@@ -721,28 +764,149 @@ function posterUrl(raw, base) {
         actions.append(backButton);
 
         function showFenixPlayer() {
-            playerScreen.empty().css({display:'block',padding:0});
+            playerScreen.empty().css({ display: 'block', padding: 0 });
+
             var episodes = parseEmbeddedPlaylist(htmlCache).concat(parseLegacyPlaylist(htmlCache), playlistEpisodes);
             var seenEpisodeUrls = {};
-            episodes = episodes.filter(function (episode) { if (!episode.url || seenEpisodeUrls[episode.url]) return false; seenEpisodeUrls[episode.url] = true; return true; });
-            var vodUrl = extractVod(htmlCache);
-            if (!episodes.length && vodUrl) episodes.push({ url: vodUrl, label: 'Відкрити серію' });
+            episodes = episodes.filter(function (episode) {
+                if (!episode.url || seenEpisodeUrls[episode.url]) return false;
+                seenEpisodeUrls[episode.url] = true;
+                return true;
+            });
 
-            function startDirect(url, label) {
-                var stream = normalizeFenixMediaUrl(url);
+            var vodUrl = extractVod(htmlCache);
+            if (!episodes.length && vodUrl) {
+                episodes.push({ url: vodUrl, label: 'Відкрити серію', category: 'ОЗВУЧЕННЯ', voice: 'Основне озвучення', provider: '' });
+            }
+
+            if (!episodes.length) {
+                playerStatus.text('Не вдалося розібрати список серій. Перевірте відповідь AniTube AJAX у журналі.');
+                return;
+            }
+
+            // Старі/вбудовані посилання не мають ієрархії плейлиста — визначаємо плеєр за адресою.
+            episodes.forEach(function (episode) {
+                if (!episode.category) episode.category = 'ОЗВУЧЕННЯ';
+                if (!episode.voice) episode.voice = 'Основне озвучення';
+                if (!episode.provider) {
+                    if (/ashdi\.vip/i.test(episode.url)) episode.provider = 'ПЛЕЄР ASHDI';
+                    else if (/fenixplay\.xyz/i.test(episode.url)) episode.provider = 'ПЛЕЄР FENIX';
+                    else if (/moonanime\.net/i.test(episode.url)) episode.provider = 'ПЛЕЄР MOON';
+                    else if (/tortuga\.tw/i.test(episode.url)) episode.provider = 'ПЛЕЄР TRG';
+                    else episode.provider = 'Інше джерело';
+                }
+            });
+
+            var categories = [];
+            episodes.forEach(function (episode) {
+                if (categories.indexOf(episode.category) < 0) categories.push(episode.category);
+            });
+            categories.sort(function (a, b) {
+                if (/озвуч/i.test(a)) return -1;
+                if (/озвуч/i.test(b)) return 1;
+                return a.localeCompare(b);
+            });
+
+            var selectedCategory = categories.indexOf('ОЗВУЧЕННЯ') >= 0 ? 'ОЗВУЧЕННЯ' : categories[0];
+            var selectedVoice = '';
+            var selectedProvider = '';
+
+            function addHeading(text) {
+                playerScreen.append($('<div class="atl-player-heading"></div>').text(text));
+            }
+
+            function addChoice(text, active, callback) {
+                var button = $('<button type="button" class="atl-button selector"></button>').text(text);
+                if (active) button.addClass('active');
+                button.on('hover:focus', function () { focusScroll(this); });
+                button.on('hover:enter click', callback);
+                playerScreen.append(button);
+                return button;
+            }
+
+            function availableVoices() {
+                var names = [];
+                episodes.forEach(function (episode) {
+                    if (episode.category === selectedCategory && names.indexOf(episode.voice) < 0) names.push(episode.voice);
+                });
+                return names;
+            }
+
+            function availableProviders() {
+                var names = [];
+                episodes.forEach(function (episode) {
+                    if (episode.category === selectedCategory && episode.voice === selectedVoice &&
+                        names.indexOf(episode.provider) < 0) names.push(episode.provider);
+                });
+                names.sort(function (a, b) {
+                    function rank(name) {
+                        if (/ASHDI/i.test(name)) return 0;
+                        if (/FENIX/i.test(name)) return 1;
+                        if (/MOON/i.test(name)) return 2;
+                        if (/TRG|TORTUGA/i.test(name)) return 3;
+                        return 4;
+                    }
+                    return rank(a) - rank(b) || a.localeCompare(b);
+                });
+                return names;
+            }
+
+            function launchEpisode(episode) {
+                var label = episode.label || 'Серія';
+                var host = '';
+                try { host = new URL(episode.url).hostname.toLowerCase(); } catch (e) {}
+
+                if (/\.m3u8(?:[?#]|$)|\.mp4(?:[?#]|$)/i.test(episode.url)) {
+                    playDirect(episode.url, label, '');
+                    return;
+                }
+
+                if (host === 'ashdi.vip' || /\.ashdi\.vip$/.test(host)) {
+                    playerStatus.text('Отримання прямого потоку ASHDI для «' + label + '»…');
+                    resolveAshdiVod(episode.url, net, function (result) {
+                        if (!alive) return;
+                        playDirect(result.streamUrl, label, result.poster);
+                    }, function (message) {
+                        if (!alive) return;
+                        playerStatus.text(message);
+                        showNotice(message);
+                    });
+                    return;
+                }
+
+                if (host === 'fenixplay.xyz' || /\.fenixplay\.xyz$/.test(host)) {
+                    playerStatus.text('Отримання потоку FENIX для «' + label + '»…');
+                    resolveFenixVod(episode.url, net, function (result) {
+                        if (!alive) return;
+                        playFenix(result, label);
+                    }, function (message) {
+                        if (!alive) return;
+                        playerStatus.text(message);
+                        showNotice(message);
+                    });
+                    return;
+                }
+
+                var provider = episode.provider || host || 'невідомий плеєр';
+                var message = provider + ': пряме відтворення ще не підключене. Для цього варіанта потрібен окремий розбір сторінки плеєра.';
+                playerStatus.text(message);
+                showNotice(message);
+            }
+
+            function playDirect(url, label, poster) {
                 try {
                     Lampa.Player.play({
-                        url: stream,
-                        title: title + ' — ' + label,
-                        poster: root.find('.atl-detail-poster').attr('src') || ''
+                        url: url,
+                        title: title + ' — ' + label + (selectedVoice ? ' [' + selectedVoice + ']' : ''),
+                        poster: poster || root.find('.atl-detail-poster').attr('src') || ''
                     });
                 } catch (e) {
                     console.log('[AniTube] direct player error', e);
-                    showNotice('Lampa не змогла запустити потік. Перевірте лог AniTube.');
+                    showNotice('Lampa не змогла запустити HLS-потік. Перевірте журнал.');
                 }
             }
 
-            function startResolved(result, label) {
+            function playFenix(result, label) {
                 var episode = result.episode || {};
                 var token = result.token || '';
                 var tracks = (episode.tracks || []).filter(function (track) {
@@ -771,20 +935,20 @@ function posterUrl(raw, base) {
                     try {
                         Lampa.Player.play({
                             url: streamUrl,
-                            title: title + ' — ' + label,
+                            title: title + ' — ' + label + (selectedVoice ? ' [' + selectedVoice + ']' : ''),
                             poster: episode.thumbnail_url || '',
                             subtitles: subtitles
                         });
                     } catch (e) {
-                        console.log('[AniTube] player error', e);
-                        showNotice('Помилка запуску HLS у Lampa. Відкрийте лог AniTube.');
+                        console.log('[AniTube] Fenix player error', e);
+                        showNotice('Помилка запуску HLS у Lampa. Відкрийте журнал AniTube.');
                     }
                 }
 
                 if (tracks.length > 1) {
                     var items = tracks.map(function (track, index) {
                         return {
-                            title: (track.label || ('Озвучення ' + (index + 1))) +
+                            title: (track.label || ('Доріжка ' + (index + 1))) +
                                 (track.language ? ' · ' + track.language : ''),
                             index: index,
                             selected: /^(uk|ua|ukr)$/i.test(track.language || '') ||
@@ -805,34 +969,77 @@ function posterUrl(raw, base) {
                 }
             }
 
-            if (!episodes.length) {
-                playerStatus.text('AniTube не повернув список серій у доступній відповіді. Спробуйте оновити сторінку пізніше.');
+            function render() {
                 playerScreen.empty();
-                return;
-            }
+                var voices = availableVoices();
+                if (!voices.length) {
+                    playerStatus.text('Для цієї категорії немає доступних озвучень.');
+                    return;
+                }
+                if (voices.indexOf(selectedVoice) < 0) selectedVoice = voices[0];
 
-            playerStatus.text('Знайдено варіантів відтворення: ' + episodes.length + '. Оберіть серію або озвучення.');
-            episodes.forEach(function (episode, index) {
-                var label = episode.label || ('Серія ' + (index + 1));
-                var button = $('<button type="button" class="atl-open-player selector"></button>').text(label);
-                button.css('margin-top', '.55em');
-                button.on('hover:focus', function () { focusScroll(this); });
-                button.on('hover:enter click', function () {
-                    if (/\.(?:m3u8|mp4)(?:\?|$)/i.test(episode.url)) {
-                        startDirect(episode.url, label);
-                        return;
-                    }
-                    resolveFenixVod(episode.url, net, function (result) {
-                        if (alive) startResolved(result, label);
-                    }, function (message) {
-                        if (alive) {
-                            playerStatus.text(message);
-                            showNotice(message);
-                        }
+                addHeading('Тип доріжки');
+                categories.forEach(function (category) {
+                    addChoice(category, category === selectedCategory, function () {
+                        selectedCategory = category;
+                        selectedVoice = '';
+                        selectedProvider = '';
+                        render();
+                        syncNavigation(false);
                     });
                 });
-                playerScreen.append(button);
-            });
+
+                addHeading(/субтитр/i.test(selectedCategory) ? 'Варіант субтитрів' : 'Озвучення');
+                voices.forEach(function (voice) {
+                    addChoice(voice, voice === selectedVoice, function () {
+                        selectedVoice = voice;
+                        selectedProvider = '';
+                        render();
+                        syncNavigation(false);
+                    });
+                });
+
+                var providers = availableProviders();
+                if (!providers.length) {
+                    playerStatus.text('Для цього варіанта немає доступних плеєрів.');
+                    return;
+                }
+                if (providers.indexOf(selectedProvider) < 0) selectedProvider = providers[0];
+
+                addHeading('Плеєр');
+                providers.forEach(function (provider) {
+                    addChoice(provider.replace(/^ПЛЕЄР\s*/i, ''), provider === selectedProvider, function () {
+                        selectedProvider = provider;
+                        render();
+                        syncNavigation(false);
+                    });
+                });
+
+                var selectedEpisodes = episodes.filter(function (episode) {
+                    return episode.category === selectedCategory &&
+                        episode.voice === selectedVoice &&
+                        episode.provider === selectedProvider;
+                });
+                playerStatus.text(
+                    'Знайдено серій: ' + selectedEpisodes.length +
+                    ' · ' + selectedVoice + ' · ' + selectedProvider.replace(/^ПЛЕЄР\s*/i, '') +
+                    '. Оберіть серію.'
+                );
+
+                addHeading('Серії');
+                selectedEpisodes.forEach(function (episode, index) {
+                    var button = $('<button type="button" class="atl-open-player selector"></button>')
+                        .text(episode.label || ('Серія ' + (index + 1)));
+                    button.on('hover:focus', function () { focusScroll(this); });
+                    button.on('hover:enter click', function () { launchEpisode(episode); });
+                    playerScreen.append(button);
+                });
+            }
+
+            selectedVoice = availableVoices()[0] || '';
+            selectedProvider = availableProviders()[0] || '';
+            render();
+            syncNavigation(false);
         }
 
         function addRelatedSeasons(html) {
@@ -1005,7 +1212,7 @@ function posterUrl(raw, base) {
                                 playerStatus.text('AniTube не віддав список серій через AJAX (' + playlistError + ').');
                                 showFenixPlayer();
                             }
-                        }, { 'X-Requested-With': 'XMLHttpRequest' });
+                        }, { 'X-Requested-With': 'XMLHttpRequest', 'Referer': item.url, 'Accept': 'application/json, text/javascript, */*; q=0.01' });
                     } else showFenixPlayer();
                 } else showFenixPlayer();
 
