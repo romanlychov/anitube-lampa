@@ -262,7 +262,7 @@ function posterUrl(raw, base) {
                 if (text.charAt(0) === '{' || text.charAt(0) === '[') {
                     try { return unwrap(JSON.parse(text), depth + 1); } catch (e) {}
                 }
-                return /data-file|playlists-player|<li[\\s>]/i.test(text) ? text : '';
+                return /data-file|playlists-player|<li[\s>]/i.test(text) ? text : '';
             }
             if (typeof value !== 'object') return '';
             if (value.success === false) return '';
