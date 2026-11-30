@@ -1243,7 +1243,7 @@ function posterUrl(raw, base) {
                                     rawText = typeof rawPlaylist === 'string' ? rawPlaylist :
                                         rawPlaylist && typeof rawPlaylist === 'object' ? JSON.stringify(rawPlaylist) : String(rawPlaylist || '');
                                 } catch (debugError) { rawText = '[відповідь не вдалося перетворити на текст]'; }
-                                var rawPreview = rawText.replace(/\\s+/g, ' ').slice(0, 260);
+                                var rawPreview = rawText.replace(/\s+/g, ' ').slice(0, 260);
                                 var hasSuccess = /"success"\s*:\s*true/i.test(rawText);
                                 var hasDataFile = /data-file/i.test(rawText);
                                 console.log('[AniTube] AJAX playlist parse failed', {
