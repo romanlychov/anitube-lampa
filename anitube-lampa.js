@@ -257,7 +257,7 @@ function posterUrl(raw, base) {
         function unwrap(value, depth) {
             if (depth > 4 || value === null || value === undefined) return '';
             if (typeof value === 'string') {
-                var text = value.replace(/^\\uFEFF/, '').trim();
+                var text = value.replace(/^\uFEFF/, '').trim();
                 if (!text) return '';
                 if (text.charAt(0) === '{' || text.charAt(0) === '[') {
                     try { return unwrap(JSON.parse(text), depth + 1); } catch (e) {}
@@ -1242,7 +1242,7 @@ function posterUrl(raw, base) {
                                     type: typeof rawPlaylist,
                                     keys: rawKeys,
                                     length: rawLength,
-                                    hasSuccess: /"success"\\s*:\\s*true/i.test(String(rawPlaylist || '')),
+                                    hasSuccess: /"success"\s*:\s*true/i.test(String(rawPlaylist || '')),
                                     hasDataFile: /data-file/i.test(String(rawPlaylist || ''))
                                 });
                             }
