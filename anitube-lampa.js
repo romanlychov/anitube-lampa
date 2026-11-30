@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.8';
+    var VERSION = '0.3.9';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0380-style';
+    var STYLE = 'anitube-lampa-v0390-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -1236,15 +1236,27 @@ function posterUrl(raw, base) {
                             if (!alive) return;
                             playlistEpisodes = parsePlaylist(rawPlaylist);
                             if (!playlistEpisodes.length) {
+                                var rawType = typeof rawPlaylist;
                                 var rawKeys = rawPlaylist && typeof rawPlaylist === 'object' ? Object.keys(rawPlaylist).join(',') : '';
-                                var rawLength = typeof rawPlaylist === 'string' ? rawPlaylist.length : 0;
+                                var rawText = '';
+                                try {
+                                    rawText = typeof rawPlaylist === 'string' ? rawPlaylist :
+                                        rawPlaylist && typeof rawPlaylist === 'object' ? JSON.stringify(rawPlaylist) : String(rawPlaylist || '');
+                                } catch (debugError) { rawText = '[відповідь не вдалося перетворити на текст]'; }
+                                var rawPreview = rawText.replace(/\\s+/g, ' ').slice(0, 260);
+                                var hasSuccess = /"success"\s*:\s*true/i.test(rawText);
+                                var hasDataFile = /data-file/i.test(rawText);
                                 console.log('[AniTube] AJAX playlist parse failed', {
-                                    type: typeof rawPlaylist,
-                                    keys: rawKeys,
-                                    length: rawLength,
-                                    hasSuccess: /"success"\s*:\s*true/i.test(String(rawPlaylist || '')),
-                                    hasDataFile: /data-file/i.test(String(rawPlaylist || ''))
+                                    type: rawType, keys: rawKeys, length: rawText.length,
+                                    hasSuccess: hasSuccess, hasDataFile: hasDataFile,
+                                    preview: rawPreview
                                 });
+                                playerStatus.text('Діагностика AJAX: тип ' + rawType +
+                                    '; довжина ' + rawText.length +
+                                    '; success:true — ' + (hasSuccess ? 'так' : 'ні') +
+                                    '; data-file — ' + (hasDataFile ? 'є' : 'немає') +
+                                    (rawKeys ? '; поля: ' + rawKeys.slice(0, 100) : '') +
+                                    '; початок відповіді: ' + (rawPreview || '[порожньо]'));
                             }
                             if (!playlistEpisodes.length) playlistEpisodes = parseLegacyPlaylist(rawPlaylist);
                             if (!playlistEpisodes.length) playlistEpisodes = parseEmbeddedPlaylist(rawPlaylist);
