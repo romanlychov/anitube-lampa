@@ -2,13 +2,13 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.7';
+    var VERSION = '0.3.8';
     var BASE = 'https://anitube.in.ua/';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0370-style';
+    var STYLE = 'anitube-lampa-v0380-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -153,7 +153,14 @@ function posterUrl(raw, base) {
             var body;
             if (typeof data === 'string') body = data;
             else if (data && typeof data === 'object') {
-                try { body = JSON.stringify(data); } catch (e) { body = String(data); }
+                if (typeof data.responseText === 'string') body = data.responseText;
+                else if (typeof data.response === 'string') body = data.response;
+                else if (typeof data.data === 'string') body = data.data;
+                else if (typeof data.body === 'string') body = data.body;
+                else if (typeof data.text === 'string') body = data.text;
+                else {
+                    try { body = JSON.stringify(data); } catch (e) { body = String(data); }
+                }
             } else body = String(data || '');
             if (/Error\s*1015|You are being rate limited|Access denied \| .*Cloudflare|used Cloudflare to restrict access/i.test(body)) {
                 failure('AniTube тимчасово обмежив запити через Cloudflare (помилка 1015). Зачекайте перед наступною спробою.', null);
@@ -245,14 +252,35 @@ function posterUrl(raw, base) {
         return found;
     }
     function parsePlaylist(raw) {
-        var data = raw;
-        if (typeof raw === 'string') {
-            try { data = JSON.parse(raw); } catch (e) { data = null; }
+        // Lampa.Reguest.native залежно від версії може повертати рядок,
+        // JSON-об'єкт або обгортку XHR. Зводимо всі варіанти до HTML.
+        function unwrap(value, depth) {
+            if (depth > 4 || value === null || value === undefined) return '';
+            if (typeof value === 'string') {
+                var text = value.replace(/^\\uFEFF/, '').trim();
+                if (!text) return '';
+                if (text.charAt(0) === '{' || text.charAt(0) === '[') {
+                    try { return unwrap(JSON.parse(text), depth + 1); } catch (e) {}
+                }
+                return /data-file|playlists-player|<li[\\s>]/i.test(text) ? text : '';
+            }
+            if (typeof value !== 'object') return '';
+            if (value.success === false) return '';
+            var fields = ['response', 'responseText', 'data', 'body', 'text', 'result'];
+            for (var i = 0; i < fields.length; i++) {
+                if (value[fields[i]] !== undefined && value[fields[i]] !== value) {
+                    var found = unwrap(value[fields[i]], depth + 1);
+                    if (found) return found;
+                }
+            }
+            return '';
         }
-        if (!data || data.success !== true || !data.response) return [];
+
+        var playlistHtml = unwrap(raw, 0);
+        if (!playlistHtml) return [];
 
         var doc = document.createElement('div');
-        doc.innerHTML = data.response;
+        doc.innerHTML = playlistHtml;
 
         // У відповіді AniTube назви категорій, озвучень і плеєрів
         // знаходяться в окремих li без data-file. Серії — в li з data-file.
@@ -1207,6 +1235,17 @@ function posterUrl(raw, base) {
                         requestText(net, playlistApi, function (rawPlaylist) {
                             if (!alive) return;
                             playlistEpisodes = parsePlaylist(rawPlaylist);
+                            if (!playlistEpisodes.length) {
+                                var rawKeys = rawPlaylist && typeof rawPlaylist === 'object' ? Object.keys(rawPlaylist).join(',') : '';
+                                var rawLength = typeof rawPlaylist === 'string' ? rawPlaylist.length : 0;
+                                console.log('[AniTube] AJAX playlist parse failed', {
+                                    type: typeof rawPlaylist,
+                                    keys: rawKeys,
+                                    length: rawLength,
+                                    hasSuccess: /"success"\\s*:\\s*true/i.test(String(rawPlaylist || '')),
+                                    hasDataFile: /data-file/i.test(String(rawPlaylist || ''))
+                                });
+                            }
                             if (!playlistEpisodes.length) playlistEpisodes = parseLegacyPlaylist(rawPlaylist);
                             if (!playlistEpisodes.length) playlistEpisodes = parseEmbeddedPlaylist(rawPlaylist);
                             showFenixPlayer();
