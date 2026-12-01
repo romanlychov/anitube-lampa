@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.14';
+    var VERSION = '0.3.15';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var FENIX = 'https://fenixplay.xyz/';
@@ -654,6 +654,7 @@ function posterUrl(raw, base) {
         // На телевізорі використовуємо штатну клавіатуру Lampa; у браузері ПК — звичайне поле вводу.
         var isTv = !!(Lampa.Platform && typeof Lampa.Platform.tv === 'function' && Lampa.Platform.tv());
         if (isTv) root.find('.atl-query').attr('readonly', 'readonly');
+        var useNativeKeyboard = !isTv && Lampa.Platform && (Lampa.Platform.is('browser') || Lampa.Platform.desktop() || Lampa.Platform.macOS());
         if (query) root.find('.atl-query').val(query);
         var currentUrl = object.sourceUrl || (BASE + 'f/sort=date/order=desc/page/1/');
         var nextUrl = '';
@@ -777,6 +778,11 @@ function posterUrl(raw, base) {
             load(BASE + 'anime/');
         }
 
+        root.find('.atl-query').on('focus', function () {
+            if (useNativeKeyboard && Lampa.Keypad) Lampa.Keypad.disable();
+        }).on('blur', function () {
+            if (useNativeKeyboard && Lampa.Keypad) Lampa.Keypad.enable();
+        });
         root.find('.atl-search').on('submit', doSearch);
         root.find('.atl-search-submit').on('hover:focus', function () { focusScroll(this); }).on('hover:enter click', doSearch);
         root.find('.atl-query').on('hover:focus', function () { focusScroll(this); }).on('hover:enter click', function () {
@@ -813,7 +819,11 @@ function posterUrl(raw, base) {
         };
         this.stop = function () {};
         this.render = function () { return scroll.render(true); };
-        this.destroy = function () { alive = false; net.clear(); scroll.destroy(); root.remove(); };
+        this.destroy = function () {
+            alive = false;
+            if (useNativeKeyboard && Lampa.Keypad) Lampa.Keypad.enable();
+            net.clear(); scroll.destroy(); root.remove();
+        };
     }
 
     function DetailScreen(object) {
