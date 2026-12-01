@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.15';
+    var VERSION = '0.3.16';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var FENIX = 'https://fenixplay.xyz/';
@@ -759,7 +759,13 @@ function posterUrl(raw, base) {
 
         function doSearch(event) {
             if (event && event.preventDefault) event.preventDefault();
-            var value = String(root.find('.atl-query').val() || '').trim();
+            var input = root.find('.atl-query');
+            var value = String(input.val() || '').trim();
+
+            // Очищаємо поле після підтвердження пошуку, але зберігаємо запит
+            // у внутрішній змінній query для завантаження та обробки результатів.
+            input.val('');
+
             if (!value) {
                 query = '';
                 load(BASE + 'f/sort=date/order=desc/page/1/');
@@ -774,7 +780,6 @@ function posterUrl(raw, base) {
             };
             var normalized = value.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
             query = aliases[normalized] || value;
-            root.find('.atl-query').val(query);
             load(BASE + 'anime/');
         }
 
