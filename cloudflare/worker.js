@@ -111,8 +111,14 @@ export default {
     const upstreamHeaders = new Headers({
       "Accept": "text/html,application/json,application/xhtml+xml,*/*;q=0.8",
       "Accept-Language": "uk-UA,uk;q=0.9,en;q=0.7",
-      "Referer": upstreamReferer
+      "Origin": "https://anitube.in.ua",
+      "Referer": upstreamReferer,
+      "Sec-Fetch-Dest": "empty",
+      "Sec-Fetch-Mode": "cors",
+      "Sec-Fetch-Site": "same-origin"
     });
+    const browserUserAgent = request.headers.get("User-Agent");
+    if (browserUserAgent) upstreamHeaders.set("User-Agent", browserUserAgent);
     if (request.headers.get("X-Requested-With") === "XMLHttpRequest") {
       upstreamHeaders.set("X-Requested-With", "XMLHttpRequest");
     }
@@ -152,6 +158,7 @@ export default {
     responseHeaders.set("Cache-Control", "no-store");
     responseHeaders.set("X-Content-Type-Options", "nosniff");
     responseHeaders.set("X-AniTube-Proxy", "1");
+    responseHeaders.set("X-AniTube-Upstream-Status", String(upstream.status));
 
     return new Response(upstream.body, {
       status: upstream.status,
