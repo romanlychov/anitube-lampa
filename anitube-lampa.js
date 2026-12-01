@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.24';
+    var VERSION = '0.3.25';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -891,11 +891,11 @@ function posterUrl(raw, base) {
 
         function syncNavigation(focusFirst) {
             if (!alive) return;
-            Lampa.Controller.collectionSet(scroll.render(true));
-            if (focusFirst) Lampa.Controller.collectionFocus(false, scroll.render(true));
+            Lampa.Controller.collectionSet(scroll.render());
+            if (focusFirst) Lampa.Controller.collectionFocus(false, scroll.render());
         }
 
-        function focusScroll(element) { scroll.update(element); }
+        function focusScroll(element) { scroll.update($(element), true); }
 
         var backButton = $('<button type="button" class="atl-button selector atl-back">Повернутися до каталогу</button>');
         backButton.on('hover:focus', function () { focusScroll(this); });
@@ -969,8 +969,9 @@ function posterUrl(raw, base) {
                     return $(this).attr('data-atl-choice') === key;
                 }).first();
                 if (target.length) {
-                    Lampa.Controller.collectionSet(scroll.render(true));
-                    Lampa.Controller.collectionFocus(target[0], scroll.render(true));
+                    Lampa.Controller.clear();
+                    Lampa.Controller.collectionSet(scroll.render());
+                    Lampa.Controller.collectionFocus(target[0], scroll.render());
                     focusScroll(target[0]);
                 }
             }
@@ -1421,7 +1422,7 @@ function posterUrl(raw, base) {
             }, function (message) {
                 if (alive) { status.text('Не вдалося завантажити сторінку аніме: ' + message); playerStatus.text('Не вдалося отримати дані тайтлу.'); }
             });
-            return scroll.render(true);
+            return scroll.render();
         };
 
         this.start = function () {
