@@ -1,26 +1,98 @@
 <!doctype html>
 <html lang="uk">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#101722"><meta name="description" content="Експериментальний плагін AniTube для Lampa.">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101722">
+<meta name="description" content="AniTube для Lampa — український каталог аніме з пошуком і переглядом. Інструкція та адреса встановлення плагіна.">
 <title>AniTube для Lampa</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#101722;color:#edf4fb}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,#19384a 0,transparent 55%),#101722}
-main{width:min(100%,720px);padding:clamp(24px,5vw,48px);border:1px solid #294354;border-radius:24px;background:#142330;box-shadow:0 24px 80px #0005}
-.tag{display:inline-block;padding:6px 10px;border-radius:999px;background:#174b50;color:#9df2e8;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-h1{margin:18px 0 12px;font-size:clamp(32px,7vw,54px);line-height:1.05}p{color:#b8c8d5;line-height:1.7}
-code{overflow-wrap:anywhere;color:#9df2e8}.url{display:block;margin:22px 0;padding:16px;border:1px solid #315365;border-radius:12px;background:#0d1821}
-a{color:#9df2e8}.note{margin-top:28px;padding-top:20px;border-top:1px solid #294354;font-size:14px}
-</style></head>
-<body><main>
-<span class="tag">Версія 0.3.9</span>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 0%,#19384a 0,transparent 58%),#101722}
+main{width:min(100%,760px);padding:clamp(24px,5vw,48px);border:1px solid #294354;border-radius:24px;background:#142330;box-shadow:0 24px 80px #0005}
+.tag{display:inline-flex;align-items:center;padding:6px 11px;border-radius:999px;background:#174b50;color:#9df2e8;font-size:12px;font-weight:700;letter-spacing:.06em}
+h1{margin:18px 0 12px;font-size:clamp(32px,7vw,54px);line-height:1.05;letter-spacing:-.03em}
+p{color:#b8c8d5;line-height:1.7}
+h2{margin:28px 0 8px;font-size:19px}
+.url-row{display:flex;align-items:stretch;gap:8px;margin:20px 0 10px;padding:8px;border:1px solid #315365;border-radius:14px;background:#0d1821}
+.url{display:flex;align-items:center;flex:1;min-width:0;padding:8px;color:#9df2e8;font:14px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;user-select:all}
+.copy{display:grid;place-items:center;flex:0 0 46px;min-height:46px;border:1px solid #287d80;border-radius:10px;background:#174b50;color:#dffffb;cursor:pointer;transition:background .15s,border-color .15s}
+.copy:hover,.copy:focus-visible{background:#20666a;border-color:#54d8cf;outline:2px solid #54d8cf;outline-offset:2px}
+.copy svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.copy-status{min-height:24px;margin:0 2px;color:#9df2e8;font-size:13px}
+.steps{padding-left:22px;color:#b8c8d5;line-height:1.8}
+a{color:#9df2e8;text-underline-offset:3px}
+.note{margin-top:28px;padding-top:20px;border-top:1px solid #294354;font-size:14px}
+.links{display:flex;flex-wrap:wrap;gap:10px 20px;margin-top:22px}
+@media(max-width:480px){body{padding:12px}main{border-radius:18px}.url-row{gap:5px;padding:6px}.url{font-size:12px;padding:7px}.copy{flex-basis:42px;min-height:42px}}
+</style>
+</head>
+<body>
+<main>
+<span class="tag">Поточна версія · 0.3.22</span>
 <h1>AniTube для Lampa</h1>
-<p>Плагін додає каталог AniTube до Lampa, пошук і сторінки деталей. У версії 0.3.9 діагностика відповіді AniTube AJAX показується безпосередньо на екрані тайтлу, якщо список серій не вдалося прочитати. Каталог і постери каталогу не змінювалися. Відтворення ще потребує перевірки на Samsung Tizen.</p>
-<p><strong>Адреса плагіна для встановлення:</strong></p>
-<code class="url">https://romanlychov.github.io/anitube-lampa/anitube-lampa.js</code>
-<p>У Lampa відкрийте <strong>Налаштування → Розширення → Додати плагін</strong>, вставте адресу вище та перезапустіть Lampa.</p>
-<p><a href="docs/ANIME-PLUGINS-AND-ARCHITECTURE.md">Дослідження аніме-плагінів і архітектури</a></p>
-<p><a href="anitube-lampa.js">Відкрити файл плагіна</a> · <a href="https://github.com/romanlychov/anitube-lampa">Вихідний код на GitHub</a></p>
-<div class="note">Версія 0.3.9 опублікована для тестування. Список серій розбирається за реальною структурою AniTube AJAX. ASHDI HLS-резолвер додано, але HTML-сторінка ASHDI та відеосегменти мають обмеження CORS; для стабільного запуску може знадобитися серверний резолвер. MOON і TRG поки не підключені. Перевірка на телевізорі ще потрібна.</div>
-</main></body></html>
+<p>Плагін додає до Lampa каталог українського аніме-сайту AniTube: перегляд добірки, пошук тайтлів, сторінки аніме та доступні варіанти перегляду.</p>
+
+<h2>Адреса плагіна для встановлення</h2>
+<p>Скопіюйте адресу кнопкою праворуч і додайте її у налаштуваннях Lampa.</p>
+<div class="url-row">
+  <code class="url" id="plugin-url">https://romanlychov.github.io/anitube-lampa/anitube-lampa.js</code>
+  <button class="copy" id="copy-url" type="button" aria-label="Скопіювати адресу плагіна" title="Скопіювати адресу">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg>
+  </button>
+</div>
+<p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
+
+<h2>Як встановити</h2>
+<ol class="steps">
+  <li>Відкрийте Lampa.</li>
+  <li>Перейдіть у <strong>Налаштування → Розширення → Додати плагін</strong>.</li>
+  <li>Вставте скопійовану адресу та підтвердьте додавання.</li>
+  <li>Перезапустіть Lampa. У меню має з'явитися пункт <strong>AniTube</strong>.</li>
+</ol>
+
+<div class="links">
+  <a href="anitube-lampa.js">Переглянути файл плагіна</a>
+  <a href="https://github.com/romanlychov/anitube-lampa">Вихідний код на GitHub</a>
+  <a href="docs/ANIME-PLUGINS-AND-ARCHITECTURE.md">Дослідження та архітектура</a>
+</div>
+
+<div class="note">
+  Версія 0.3.22. Пошук і відкриття сторінок тайтлів перевірялися на ПК. Відтворення ASHDI також було перевірено у браузері на ПК. Сумісність із телевізорами, зокрема Samsung Tizen, ще очікує окремого тестування. Варіанти FENIX і MOON залишаються експериментальними та потребують перевірки на пристроях.
+</div>
+</main>
+<script>
+(function () {
+  var button = document.getElementById('copy-url');
+  var field = document.getElementById('plugin-url');
+  var status = document.getElementById('copy-status');
+  function legacyCopy(value) {
+    var area = document.createElement('textarea');
+    area.value = value;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var copied = false;
+    try { copied = document.execCommand('copy'); } catch (error) {}
+    area.remove();
+    return copied;
+  }
+  button.addEventListener('click', function () {
+    var value = field.textContent.trim();
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(value).then(function () {
+        status.textContent = 'Адресу скопійовано.';
+      }).catch(function () {
+        status.textContent = legacyCopy(value) ? 'Адресу скопійовано.' : 'Не вдалося скопіювати. Виділіть адресу вручну.';
+      });
+    } else {
+      status.textContent = legacyCopy(value) ? 'Адресу скопійовано.' : 'Не вдалося скопіювати. Виділіть адресу вручну.';
+    }
+  });
+}());
+</script>
+</body>
+</html>
