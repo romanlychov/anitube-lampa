@@ -146,7 +146,9 @@ async function handleAshdi(request, env, origin, workerUrl) {
       let stream;
       try { stream = new URL(fileMatch[2]); } catch { return jsonResponse(502, "ASHDI returned an invalid stream URL", origin, env); }
       if (!isAshdiTarget(stream, true) || !/\.m3u8(?:[?#]|$)/i.test(stream.href)) {
-        return jsonResponse(502, "ASHDI returned a stream outside the supported HLS path", origin, env);
+        const safeHost = stream.hostname.toLowerCase();
+        const safePath = stream.pathname.slice(0, 240);
+        return jsonResponse(502, "ASHDI returned an unsupported stream address (host=" + safeHost + ", path=" + safePath + ")", origin, env);
       }
       const posterMatch = source.match(/\bposter\s*:\s*(['"])(https?:\/\/[^'"]+)\1/i);
       const proxyStream = ashdiProxyUrl(workerUrl, stream.toString());
