@@ -1441,7 +1441,7 @@ function posterUrl(raw, base) {
             syncNavigation(true);
         };
         this.stop = function () {};
-        this.render = function () { return scroll.render(true); };
+        this.render = function () { return scroll.render(); };
         this.destroy = function () { alive = false; net.clear(); scroll.destroy(); root.remove(); };
     }
 
