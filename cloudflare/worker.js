@@ -28,7 +28,7 @@ function corsHeaders(origin, env) {
   const headers = new Headers({
     "Vary": "Origin",
     "Access-Control-Allow-Methods": "GET, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, X-Requested-With, X-AniTube-Referer",
     "Access-Control-Max-Age": "86400"
   });
 
@@ -94,11 +94,28 @@ export default {
       return jsonResponse(403, "Only HTTPS AniTube URLs are allowed", origin, env);
     }
 
+    let upstreamReferer = "https://anitube.in.ua/";
+    const requestedReferer = request.headers.get("X-AniTube-Referer");
+    if (requestedReferer) {
+      try {
+        const parsedReferer = new URL(requestedReferer);
+        if (parsedReferer.protocol === "https:" &&
+            ALLOWED_HOSTS.has(parsedReferer.hostname.toLowerCase())) {
+          upstreamReferer = parsedReferer.toString();
+        }
+      } catch {
+        // Ignore invalid Referer values and use the safe AniTube root.
+      }
+    }
+
     const upstreamHeaders = new Headers({
       "Accept": "text/html,application/json,application/xhtml+xml,*/*;q=0.8",
       "Accept-Language": "uk-UA,uk;q=0.9,en;q=0.7",
-      "Referer": "https://anitube.in.ua/"
+      "Referer": upstreamReferer
     });
+    if (request.headers.get("X-Requested-With") === "XMLHttpRequest") {
+      upstreamHeaders.set("X-Requested-With", "XMLHttpRequest");
+    }
 
     let upstream;
     let current = target;
