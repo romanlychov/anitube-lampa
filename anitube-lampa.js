@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.10';
+    var VERSION = '0.3.11';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var FENIX = 'https://fenixplay.xyz/';
@@ -834,7 +834,7 @@ function posterUrl(raw, base) {
             }
 
             if (!episodes.length) {
-                playerStatus.text('Не вдалося розібрати список серій. Перевірте відповідь AniTube AJAX у журналі.');
+                playerStatus.text(playlistDiagnostic || 'Не вдалося розібрати список серій. Перевірте відповідь AniTube AJAX у журналі.');
                 return;
             }
 
@@ -1163,6 +1163,7 @@ function posterUrl(raw, base) {
         }
         var htmlCache = '';
         var playlistEpisodes = [];
+        var playlistDiagnostic = '';
 
         function setDetailPoster(url) {
             if (!alive || !url) return;
@@ -1257,6 +1258,8 @@ function posterUrl(raw, base) {
                         requestText(net, playlistApi, function (rawPlaylist) {
                             if (!alive) return;
                             playlistEpisodes = parsePlaylist(rawPlaylist);
+                            if (!playlistEpisodes.length) playlistEpisodes = parseLegacyPlaylist(rawPlaylist);
+                            if (!playlistEpisodes.length) playlistEpisodes = parseEmbeddedPlaylist(rawPlaylist);
                             if (!playlistEpisodes.length) {
                                 var rawType = typeof rawPlaylist;
                                 var rawKeys = rawPlaylist && typeof rawPlaylist === 'object' ? Object.keys(rawPlaylist).join(',') : '';
@@ -1265,23 +1268,23 @@ function posterUrl(raw, base) {
                                     rawText = typeof rawPlaylist === 'string' ? rawPlaylist :
                                         rawPlaylist && typeof rawPlaylist === 'object' ? JSON.stringify(rawPlaylist) : String(rawPlaylist || '');
                                 } catch (debugError) { rawText = '[відповідь не вдалося перетворити на текст]'; }
-                                var rawPreview = rawText.replace(/\s+/g, ' ').slice(0, 260);
-                                var hasSuccess = /"success"\s*:\s*true/i.test(rawText);
+                                var rawPreview = rawText.replace(/\\s+/g, ' ').slice(0, 500);
+                                var hasSuccess = /"success"\\s*:\\s*true/i.test(rawText);
                                 var hasDataFile = /data-file/i.test(rawText);
+                                var hasFenix = /fenixplay\\.xyz\\/vod/i.test(rawText);
                                 console.log('[AniTube] AJAX playlist parse failed', {
                                     type: rawType, keys: rawKeys, length: rawText.length,
-                                    hasSuccess: hasSuccess, hasDataFile: hasDataFile,
+                                    hasSuccess: hasSuccess, hasDataFile: hasDataFile, hasFenix: hasFenix,
                                     preview: rawPreview
                                 });
-                                playerStatus.text('Діагностика AJAX: тип ' + rawType +
+                                playlistDiagnostic = 'Відповідь AJAX не розібрана: тип ' + rawType +
                                     '; довжина ' + rawText.length +
                                     '; success:true — ' + (hasSuccess ? 'так' : 'ні') +
                                     '; data-file — ' + (hasDataFile ? 'є' : 'немає') +
+                                    '; Fenix URL — ' + (hasFenix ? 'є' : 'немає') +
                                     (rawKeys ? '; поля: ' + rawKeys.slice(0, 100) : '') +
-                                    '; початок відповіді: ' + (rawPreview || '[порожньо]'));
+                                    '; початок: ' + (rawPreview || '[порожньо]');
                             }
-                            if (!playlistEpisodes.length) playlistEpisodes = parseLegacyPlaylist(rawPlaylist);
-                            if (!playlistEpisodes.length) playlistEpisodes = parseEmbeddedPlaylist(rawPlaylist);
                             showFenixPlayer();
                         }, function (playlistError) {
                             console.log('[AniTube] playlist AJAX unavailable:', playlistError);
