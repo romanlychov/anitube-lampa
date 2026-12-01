@@ -47,13 +47,13 @@ function jsonResponse(status, message, origin, env) {
 }
 
 const ASHDI_HOSTS = new Set(["ashdi.vip", "www.ashdi.vip"]);
-const ASHDI_STREAM_PREFIX = "/content/stream/";
+const ASHDI_STREAM_PREFIXES = ["/content/stream/", "/video01/"];
 
 function isAshdiTarget(url, streamOnly) {
   return url.protocol === "https:" &&
     ASHDI_HOSTS.has(url.hostname.toLowerCase()) &&
     !url.username && !url.password &&
-    (!streamOnly || url.pathname.startsWith(ASHDI_STREAM_PREFIX));
+    (!streamOnly || ASHDI_STREAM_PREFIXES.some((prefix) => url.pathname.startsWith(prefix)));
 }
 
 function ashdiHeaders(request, target) {
@@ -166,7 +166,7 @@ async function handleAshdi(request, env, origin, workerUrl) {
   }
 
   if (url.pathname !== "/ashdi/proxy" || !isAshdiTarget(target, true)) {
-    return jsonResponse(403, "Only ASHDI media under /content/stream/ is allowed", origin, env);
+    return jsonResponse(403, "Only supported ASHDI media paths are allowed", origin, env);
   }
 
   try {
