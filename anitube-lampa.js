@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.11';
+    var VERSION = '0.3.12';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var FENIX = 'https://fenixplay.xyz/';
@@ -191,6 +191,21 @@ function posterUrl(raw, base) {
             success(body);
         }, function (xhr, error) {
             var message = network.errorDecode ? network.errorDecode(xhr, error) : 'Помилка мережі';
+            if (isAniTubeRequest) {
+                var responseBody = '';
+                var responseHeaders = '';
+                try { responseBody = String(xhr && xhr.responseText || '').replace(/\\s+/g, ' ').slice(0, 700); } catch (debugError) {}
+                try { responseHeaders = String(xhr && xhr.getAllResponseHeaders ? xhr.getAllResponseHeaders() : '').slice(0, 1200); } catch (debugError) {}
+                var upstreamStatus = '';
+                try { upstreamStatus = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('X-AniTube-Upstream-Status') || '' : ''; } catch (debugError) {}
+                console.warn('[AniTube] proxy request failed', {
+                    status: xhr && xhr.status || 0,
+                    statusText: xhr && xhr.statusText || '',
+                    upstreamStatus: upstreamStatus,
+                    responseBody: responseBody,
+                    responseHeaders: responseHeaders
+                });
+            }
             failure(message || 'Не вдалося завантажити сторінку', xhr || null);
         }, postData || null, options);
     }
