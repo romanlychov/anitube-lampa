@@ -27,7 +27,7 @@ function allowedOrigins(env) {
 function corsHeaders(origin, env) {
   const headers = new Headers({
     "Vary": "Origin",
-    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Requested-With, X-AniTube-Referer",
     "Access-Control-Max-Age": "86400"
   });
@@ -65,8 +65,8 @@ export default {
       return new Response(null, { status: 204, headers: cors });
     }
 
-    if (request.method !== "GET") {
-      return jsonResponse(405, "Only GET requests are supported", origin, env);
+    if (request.method !== "GET" && request.method !== "POST") {
+      return jsonResponse(405, "Only GET and POST requests are supported", origin, env);
     }
 
     if (origin && !allowedOrigins(env).has(origin)) {
@@ -92,6 +92,11 @@ export default {
 
     if (!isAllowedTarget(target)) {
       return jsonResponse(403, "Only HTTPS AniTube URLs are allowed", origin, env);
+    }
+
+    // POST is required by AniTube's DLE search form. Keep it restricted to /anime/.
+    if (request.method === "POST" && !/^\/anime\/?$/.test(target.pathname)) {
+      return jsonResponse(405, "POST is only allowed for AniTube /anime/", origin, env);
     }
 
     let upstreamReferer = "https://anitube.in.ua/";
@@ -129,8 +134,9 @@ export default {
     try {
       for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
         upstream = await fetch(current.toString(), {
-          method: "GET",
+          method: request.method,
           headers: upstreamHeaders,
+          body: request.method === "POST" ? request.body : undefined,
           redirect: "manual",
           cf: { cacheTtl: 0, cacheEverything: false }
         });
