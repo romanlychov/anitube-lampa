@@ -27,7 +27,7 @@ function allowedOrigins(env) {
 function corsHeaders(origin, env) {
   const headers = new Headers({
     "Vary": "Origin",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Requested-With, X-AniTube-Referer, Range, If-Range",
     "Access-Control-Max-Age": "86400"
   });
@@ -92,7 +92,11 @@ async function fetchAshdi(request, target) {
     const location = upstream.headers.get("Location");
     if (!location || redirects === MAX_REDIRECTS) throw new Error("ASHDI redirect limit reached");
     const next = new URL(location, current);
-    if (!isAshdiTarget(next, true)) throw new Error("ASHDI redirected outside the allowed media host");
+    const isPage = target.pathname.startsWith("/vod/");
+    const allowedRedirect = isPage
+      ? isAshdiTarget(next, false) && /^\/vod\/[A-Za-z0-9_-]+\/?$/.test(next.pathname)
+      : isAshdiTarget(next, true);
+    if (!allowedRedirect) throw new Error("ASHDI redirected outside the allowed host/path");
     current = next;
   }
   throw new Error("ASHDI redirect limit reached");
