@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.22';
+    var VERSION = '0.3.23';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -10,7 +10,7 @@
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
     var PLAYER = 'anitube_lampa_player';
-    var STYLE = 'anitube-lampa-v0390-style';
+    var STYLE = 'anitube-lampa-v0391-style';
 
     if (window[ID]) return;
     window[ID] = true;
@@ -103,7 +103,7 @@ function posterUrl(raw, base) {
             + '.atl-card .atl-poster{width:100%;height:14em;object-fit:cover;background:#303844;display:block;}'
             + '.atl-card .atl-poster.atl-missing{visibility:hidden;}'
             + '.atl-card .atl-name{padding:.7em;font-size:1em;line-height:1.35;min-height:3.8em;}'
-            + '.atl-card.selector.focus,.atl-button.selector.focus,.atl-query.selector.focus{outline:3px solid #20c6bd;outline-offset:2px;}'
+            + '.atl-card.selector.focus,.atl-button.selector.focus,.atl-query.selector.focus,.atl-open-player.selector.focus{outline:3px solid #20c6bd;outline-offset:2px;}'
             + '.atl-card.selector.focus{transform:scale(1.025);}'
             + '.atl-status{padding:1em 0;color:#c8d0da;line-height:1.5;}'
             + '.atl-meta{color:#b9c4d0;line-height:1.6;margin:.8em 0;white-space:normal;}'
@@ -720,9 +720,31 @@ function posterUrl(raw, base) {
             var requestUrl = query && url === BASE + 'anime/'
                 ? BASE + 'anime/?do=search&subaction=search&story=' + encodeURIComponent(query)
                 : url;
-            requestText(net, requestUrl, function (html) {
+            var searchFallbackUsed = false;
+            function handleLoadedCatalog(html) {
                 if (!alive || sequence !== loadSequence) return;
                 var items = parseCards(html);
+                // Деякі версії Lampa на телевізорах нестабільно виконують POST через Reguest.native.
+                // Якщо POST не повернув карток, нижче буде одна спроба GET з тим самим запитом.
+                if (query && !items.length && !searchFallbackUsed) {
+                    searchFallbackUsed = true;
+                    requestText(net, requestUrl, function (fallbackHtml) {
+                        if (!alive || sequence !== loadSequence) return;
+                        var fallbackItems = parseCards(fallbackHtml);
+                        if (fallbackItems.length) {
+                            nextUrl = parseNext(fallbackHtml, requestUrl);
+                            render(fallbackItems);
+                            status.text('Тайтлів: ' + fallbackItems.length);
+                            syncNavigation(true);
+                        } else {
+                            render(items);
+                        }
+                    }, function (fallbackError) {
+                        if (!alive || sequence !== loadSequence) return;
+                        showError('пошук не спрацював ані через POST, ані через GET (' + fallbackError + ')');
+                    }, {}, null, null);
+                    return;
+                }
                 if (!query && !items.length && url !== BASE && !homeFallbackTried) {
                     load(BASE, true);
                     return;
@@ -747,8 +769,28 @@ function posterUrl(raw, base) {
                     root.find('.atl-actions').append(moreFallback);
                 }
                     syncNavigation(true);
-            }, function (message) {
+            }
+            requestText(net, requestUrl, handleLoadedCatalog, function (message) {
                 if (!alive || sequence !== loadSequence) return;
+                if (query && !searchFallbackUsed) {
+                    searchFallbackUsed = true;
+                    requestText(net, requestUrl, function (fallbackHtml) {
+                        if (!alive || sequence !== loadSequence) return;
+                        var fallbackItems = parseCards(fallbackHtml);
+                        if (!fallbackItems.length) {
+                            showError('пошук не спрацював через POST (' + message + ') і GET не повернув результатів');
+                            return;
+                        }
+                        nextUrl = parseNext(fallbackHtml, requestUrl);
+                        render(fallbackItems);
+                        status.text('Тайтлів: ' + fallbackItems.length);
+                        syncNavigation(true);
+                    }, function (fallbackError) {
+                        if (!alive || sequence !== loadSequence) return;
+                        showError('помилка POST: ' + message + '; резервний GET: ' + fallbackError);
+                    }, {}, null, null);
+                    return;
+                }
                 if (!query && !homeFallbackTried && url !== BASE && /404|не знайдено|not found/i.test(String(message))) {
                     load(BASE, true);
                     return;
@@ -912,13 +954,23 @@ function posterUrl(raw, base) {
                 playerScreen.append($('<div class="atl-player-heading"></div>').text(text));
             }
 
-            function addChoice(text, active, callback) {
+            function addChoice(text, active, key, callback) {
                 var button = $('<button type="button" class="atl-button selector"></button>').text(text);
+                button.attr('data-atl-choice', key);
                 if (active) button.addClass('active');
                 button.on('hover:focus', function () { focusScroll(this); });
                 button.on('hover:enter click', callback);
                 playerScreen.append(button);
                 return button;
+            }
+
+            function restoreChoiceFocus(key) {
+                var target = playerScreen.find('[data-atl-choice="' + String(key).replace(/"/g, '') + '"]').first();
+                if (target.length) {
+                    Lampa.Controller.collectionSet(scroll.render(true));
+                    Lampa.Controller.collectionFocus(target[0], scroll.render(true));
+                    focusScroll(target[0]);
+                }
             }
 
             function availableVoices() {
@@ -959,14 +1011,17 @@ function posterUrl(raw, base) {
                 }
 
                 if (host === 'ashdi.vip' || /\.ashdi\.vip$/.test(host)) {
-                    // ASHDI відкриваємо як окрему повноекранну сторінку:
-                    // це обходить потребу читати HTML сторінки плеєра через CORS.
-                    Lampa.Activity.push({
-                        url: episode.url,
-                        title: title + ' — ' + label,
-                        component: PLAYER,
-                        page: 1,
-                        playerType: 'ashdi'
+                    // Спершу пробуємо отримати HLS через Worker і запустити його у штатному плеєрі Lampa.
+                    // Iframe залишаємо лише як запасний варіант, якщо серверний резолвер недоступний.
+                    playerStatus.text('Отримання відеопотоку ASHDI для «' + label + '»…');
+                    resolveAshdiVod(episode.url, net, function (result) {
+                        if (!alive) return;
+                        playDirect(result.streamUrl, label, result.poster);
+                    }, function (message) {
+                        if (!alive) return;
+                        playerStatus.text('Не вдалося отримати прямий потік ASHDI: ' + message);
+                        showNotice('ASHDI: ' + message + '. Відкриваємо сторінку плеєра як резервний варіант.');
+                        openProviderFrame(episode, label, 'ASHDI');
                     });
                     return;
                 }
@@ -1093,22 +1148,24 @@ function posterUrl(raw, base) {
 
                 addHeading('Тип доріжки');
                 categories.forEach(function (category) {
-                    addChoice(category, category === selectedCategory, function () {
+                    addChoice(category, category === selectedCategory, 'category:' + category, function () {
                         selectedCategory = category;
                         selectedVoice = '';
                         selectedProvider = '';
                         render();
                         syncNavigation(false);
+                        restoreChoiceFocus('category:' + selectedCategory);
                     });
                 });
 
                 addHeading(/субтитр/i.test(selectedCategory) ? 'Варіант субтитрів' : 'Озвучення');
                 voices.forEach(function (voice) {
-                    addChoice(voice, voice === selectedVoice, function () {
+                    addChoice(voice, voice === selectedVoice, 'voice:' + voice, function () {
                         selectedVoice = voice;
                         selectedProvider = '';
                         render();
                         syncNavigation(false);
+                        restoreChoiceFocus('voice:' + selectedVoice);
                     });
                 });
 
@@ -1125,6 +1182,7 @@ function posterUrl(raw, base) {
                         selectedProvider = provider;
                         render();
                         syncNavigation(false);
+                        restoreChoiceFocus('provider:' + selectedProvider);
                     });
                 });
 
@@ -1142,6 +1200,7 @@ function posterUrl(raw, base) {
                 addHeading('Серії');
                 selectedEpisodes.forEach(function (episode, index) {
                     var button = $('<button type="button" class="atl-open-player selector"></button>')
+                        .attr('data-atl-episode-index', index)
                         .text(episode.label || ('Серія ' + (index + 1)));
                     button.on('hover:focus', function () { focusScroll(this); });
                     button.on('hover:enter click', function () { launchEpisode(episode); });
@@ -1153,6 +1212,7 @@ function posterUrl(raw, base) {
             selectedProvider = availableProviders()[0] || '';
             render();
             syncNavigation(false);
+            restoreChoiceFocus('category:' + selectedCategory);
         }
 
         function addRelatedSeasons(html) {
