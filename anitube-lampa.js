@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.12';
+    var VERSION = '0.3.13';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var FENIX = 'https://fenixplay.xyz/';
@@ -96,6 +96,7 @@ function posterUrl(raw, base) {
             + '.atl-search{display:flex;gap:.5em;width:100%;margin:.6em 0 1em;}'
             + '.atl-search input.selector{min-width:0;flex:1;background:#202630;color:#fff;border:1px solid #48515e;border-radius:.3em;padding:.8em;font-size:1em;}'
             + '.atl-button{background:#263746;color:#fff;border:1px solid #526273;border-radius:.3em;padding:.7em 1em;font-size:1em;}'
+            + '.atl-button.active{background:#124b52;color:#fff;border:2px solid #20c6bd;box-shadow:0 0 0 1px rgba(32,198,189,.25);}'
             + '.atl-grid{display:flex;flex-wrap:wrap;gap:1em;}'
             + '.atl-card{flex:0 0 10em;max-width:14em;min-width:0;background:#1b222c;border-radius:.45em;overflow:hidden;}'
             + '.atl-card .atl-poster{width:100%;height:14em;object-fit:cover;background:#303844;display:block;}'
@@ -650,6 +651,7 @@ function posterUrl(raw, base) {
         var grid = root.find('.atl-grid');
         var status = root.find('.atl-status');
         var query = object.search || '';
+        if (query) root.find('.atl-query').val(query);
         var currentUrl = object.sourceUrl || (BASE + 'f/sort=date/order=desc/page/1/');
         var nextUrl = '';
         var alive = true;
@@ -753,9 +755,12 @@ function posterUrl(raw, base) {
 
         function doSearch(event) {
             if (event && event.preventDefault) event.preventDefault();
-            var value = root.find('.atl-query').val().trim();
-            if (!value) { load(BASE + 'f/sort=date/order=desc/page/1/'); return; }
-            // Пошук AniTube: POST на /anime/ з параметрами do/subaction/story у query string.
+            var value = String(root.find('.atl-query').val() || '').trim();
+            if (!value) {
+                query = '';
+                load(BASE + 'f/sort=date/order=desc/page/1/');
+                return;
+            }
             var aliases = {
                 'ван піс': 'One Piece',
                 'ван пісс': 'One Piece',
@@ -764,9 +769,9 @@ function posterUrl(raw, base) {
                 'клинок що знищує демонів': 'Demon Slayer'
             };
             var normalized = value.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
-            var searchValue = aliases[normalized] || value;
-            var url = BASE + 'anime/';
-            Lampa.Activity.push({ url: url, title: 'Пошук: ' + value, component: LIST, page: 1, sourceUrl: url, search: searchValue });
+            query = aliases[normalized] || value;
+            root.find('.atl-query').val(query);
+            load(BASE + 'anime/');
         }
 
         root.find('.atl-search').on('submit', doSearch);
