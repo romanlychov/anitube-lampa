@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.21';
+    var VERSION = '0.3.22';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -978,9 +978,15 @@ function posterUrl(raw, base) {
                         playFenix(result, label);
                     }, function (message) {
                         if (!alive) return;
-                        playerStatus.text(message);
-                        showNotice(message);
+                        playerStatus.text(message + ' Спробуйте відкрити сторінку FENIX окремим вікном.');
+                        showNotice(message + ' Перевіримо також вбудовану сторінку FENIX.');
+                        openProviderFrame(episode, label, 'FENIX');
                     });
+                    return;
+                }
+
+                if (host === 'moonanime.net' || /\\.moonanime\\.net$/.test(host)) {
+                    openProviderFrame(episode, label, 'MOON');
                     return;
                 }
 
@@ -988,6 +994,16 @@ function posterUrl(raw, base) {
                 var message = provider + ': пряме відтворення ще не підключене. Для цього варіанта потрібен окремий розбір сторінки плеєра.';
                 playerStatus.text(message);
                 showNotice(message);
+            }
+
+            function openProviderFrame(episode, label, provider) {
+                Lampa.Activity.push({
+                    url: episode.url,
+                    title: title + ' — ' + label + ' (' + provider + ')',
+                    component: PLAYER,
+                    page: 1,
+                    playerType: provider.toLowerCase()
+                });
             }
 
             function playDirect(url, label, poster) {
@@ -1376,7 +1392,9 @@ function posterUrl(raw, base) {
             }
         } catch (e) {}
 
-        var root = $('<div class="atl-full-player"><div class="atl-player-toolbar"><button type="button" class="atl-player-back selector">← Назад до тайтлу</button></div><div class="atl-full-player-status">Завантаження плеєра ASHDI…</div></div>');
+        var provider = String(object.playerType || 'ashdi').toUpperCase();
+        var root = $('<div class="atl-full-player"><div class="atl-player-toolbar"><button type="button" class="atl-player-back selector">← Назад до тайтлу</button></div><div class="atl-full-player-status"></div></div>');
+        root.find('.atl-full-player-status').text('Завантаження плеєра ' + provider + '…');
         var back = root.find('.atl-player-back');
         var status = root.find('.atl-full-player-status');
         var frame = null;
@@ -1397,19 +1415,19 @@ function posterUrl(raw, base) {
         if (pageUrl) {
             frame = document.createElement('iframe');
             frame.className = 'atl-ashdi-frame';
-            frame.setAttribute('title', 'Плеєр ASHDI');
+            frame.setAttribute('title', 'Плеєр ' + provider);
             frame.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
             frame.setAttribute('allowfullscreen', 'allowfullscreen');
             frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
             frame.src = pageUrl;
             frame.addEventListener('load', function () {
                 if (stopped) return;
-                status.text('Якщо відео не почалося, натисніть Play у плеєрі ASHDI.');
+                status.text('Якщо відео не почалося, натисніть Play у плеєрі ' + provider + '.');
                 setTimeout(function () { if (status[0] && status[0].parentNode) status.remove(); }, 3500);
             });
             root.append(frame);
         } else {
-            status.text('Некоректна адреса плеєра ASHDI. Поверніться до тайтлу.');
+            status.text('Некоректна або недозволена адреса плеєра ' + provider + '. Поверніться до тайтлу.');
         }
 
         function goBack() {
