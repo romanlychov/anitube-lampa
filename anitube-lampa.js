@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.23';
+    var VERSION = '0.3.24';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -1180,7 +1180,7 @@ function posterUrl(raw, base) {
 
                 addHeading('Плеєр');
                 providers.forEach(function (provider) {
-                    addChoice(provider.replace(/^ПЛЕЄР\s*/i, ''), provider === selectedProvider, function () {
+                    addChoice(provider.replace(/^ПЛЕЄР\s*/i, ''), provider === selectedProvider, 'provider:' + provider, function () {
                         selectedProvider = provider;
                         render();
                         syncNavigation(false);
