@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.13';
+    var VERSION = '0.3.14';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var FENIX = 'https://fenixplay.xyz/';
@@ -647,10 +647,13 @@ function posterUrl(raw, base) {
         var self = this;
         var net = new Lampa.Reguest();
          var scroll = new Lampa.Scroll({ mask: true, over: true });
-        var root = $('<div class="atl-wrap"><div class="atl-head"><div class="atl-title">AniTube</div><button type="button" class="atl-button selector atl-refresh">Оновити</button></div><form class="atl-search"><input class="atl-query selector" type="text" placeholder="Знайти аніме…" readonly><button class="atl-button selector atl-search-submit" type="submit">Пошук</button></form><div class="atl-status">Завантаження каталогу AniTube…</div><div class="atl-grid"></div><div class="atl-actions"></div></div>');
+        var root = $('<div class="atl-wrap"><div class="atl-head"><div class="atl-title">AniTube</div><button type="button" class="atl-button selector atl-refresh">Оновити</button></div><form class="atl-search"><input class="atl-query selector" type="text" placeholder="Знайти аніме…"><button class="atl-button selector atl-search-submit" type="submit">Пошук</button></form><div class="atl-status">Завантаження каталогу AniTube…</div><div class="atl-grid"></div><div class="atl-actions"></div></div>');
         var grid = root.find('.atl-grid');
         var status = root.find('.atl-status');
         var query = object.search || '';
+        // На телевізорі використовуємо штатну клавіатуру Lampa; у браузері ПК — звичайне поле вводу.
+        var isTv = !!(Lampa.Platform && typeof Lampa.Platform.tv === 'function' && Lampa.Platform.tv());
+        if (isTv) root.find('.atl-query').attr('readonly', 'readonly');
         if (query) root.find('.atl-query').val(query);
         var currentUrl = object.sourceUrl || (BASE + 'f/sort=date/order=desc/page/1/');
         var nextUrl = '';
@@ -778,6 +781,11 @@ function posterUrl(raw, base) {
         root.find('.atl-search-submit').on('hover:focus', function () { focusScroll(this); }).on('hover:enter click', doSearch);
         root.find('.atl-query').on('hover:focus', function () { focusScroll(this); }).on('hover:enter click', function () {
             var input = $(this);
+            if (!isTv) {
+                // На ПК не відкриваємо окремий редактор: фокусуємо звичайне поле.
+                input.trigger('focus');
+                return;
+            }
             if (Lampa.Input && Lampa.Input.edit) {
                 Lampa.Input.edit({ title: 'Пошук аніме', value: input.val(), free: true, nomic: true }, function (value) {
                     input.val(value || '');
