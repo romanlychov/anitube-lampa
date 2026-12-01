@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.19';
+    var VERSION = '0.3.20';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -1391,7 +1391,7 @@ function posterUrl(raw, base) {
             frame.src = pageUrl;
             frame.addEventListener('load', function () {
                 status.text('Якщо відео не почалося, натисніть Play у плеєрі ASHDI.');
-                setTimeout(function () { if (status.parentNode) status.remove(); }, 3500);
+                setTimeout(function () { if (status[0] && status[0].parentNode) status.remove(); }, 3500);
             });
             root.append(frame);
         } else {
