@@ -965,7 +965,9 @@ function posterUrl(raw, base) {
             }
 
             function restoreChoiceFocus(key) {
-                var target = playerScreen.find('[data-atl-choice="' + String(key).replace(/"/g, '') + '"]').first();
+                var target = playerScreen.find('button[data-atl-choice]').filter(function () {
+                    return $(this).attr('data-atl-choice') === key;
+                }).first();
                 if (target.length) {
                     Lampa.Controller.collectionSet(scroll.render(true));
                     Lampa.Controller.collectionFocus(target[0], scroll.render(true));
