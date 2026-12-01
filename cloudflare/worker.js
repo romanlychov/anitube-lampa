@@ -211,7 +211,7 @@ export default {
       return new Response(null, { status: 204, headers: cors });
     }
 
-    if (request.method !== "GET" && request.method !== "POST") {
+    if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "POST") {
       return jsonResponse(405, "Only GET and POST requests are supported", origin, env);
     }
 
