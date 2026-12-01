@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.17';
+    var VERSION = '0.3.19';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -137,7 +137,7 @@ function posterUrl(raw, base) {
             + '.atl-player-placeholder{position:absolute;inset:5.5em 1.5em 1.5em;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1.2em;text-align:center;color:#dce8f2;}'
             + '.atl-player-placeholder-title{font-size:1.5em;font-weight:600;}'
             + '.atl-player-placeholder-text{max-width:48em;color:#aebdca;line-height:1.6;font-size:1em;}'
-            + '.atl-full-player iframe{display:block;width:100%;height:100%;min-height:100vh;border:0;background:#000;overflow:auto;}'
+            + '.atl-full-player iframe,.atl-full-player .atl-ashdi-frame{position:absolute;inset:0;display:block;width:100%;height:100%;min-height:100vh;border:0;background:#000;overflow:auto;}'
             + '.atl-full-player-status{position:absolute;top:1em;left:1em;right:1em;z-index:1;color:#cbd7e2;text-align:center;pointer-events:none;}'
             + '.atl-player-heading{font-size:1.15em;font-weight:600;margin-bottom:.6em;}'
 
@@ -959,14 +959,14 @@ function posterUrl(raw, base) {
                 }
 
                 if (host === 'ashdi.vip' || /\.ashdi\.vip$/.test(host)) {
-                    playerStatus.text('Отримання прямого потоку ASHDI для «' + label + '»…');
-                    resolveAshdiVod(episode.url, net, function (result) {
-                        if (!alive) return;
-                        playDirect(result.streamUrl, label, result.poster);
-                    }, function (message) {
-                        if (!alive) return;
-                        playerStatus.text(message);
-                        showNotice(message);
+                    // ASHDI відкриваємо як окрему повноекранну сторінку:
+                    // це обходить потребу читати HTML сторінки плеєра через CORS.
+                    Lampa.Activity.push({
+                        url: episode.url,
+                        title: title + ' — ' + label,
+                        component: PLAYER,
+                        page: 1,
+                        playerType: 'ashdi'
                     });
                     return;
                 }
@@ -1367,8 +1367,37 @@ function posterUrl(raw, base) {
     }
 
     function PlayerScreen(object) {
-        var root = $('<div class="atl-full-player"><div class="atl-player-toolbar"><button type="button" class="atl-player-back selector">← Назад до тайтлу</button></div><div class="atl-player-placeholder"><div class="atl-player-placeholder-title">Відтворення ще не підключене</div><div class="atl-player-placeholder-text">Вбудована сторінка AniTube на цьому телевізорі повертає чорний екран. Повторно відкривати її в iframe немає сенсу. Для прямого відтворення потрібен серверний модуль, який отримає тимчасовий дозвіл FenixPlay і проксуватиме HLS-плейлист та його сегменти.</div><div class="atl-player-placeholder-text">Поверніться до тайтлу — каталог і сторінки AniTube продовжують працювати.</div></div></div>');
+        var pageUrl = '';
+        try {
+            var parsed = new URL(object.url || '');
+            if (parsed.protocol === 'https:' &&
+                (parsed.hostname.toLowerCase() === 'ashdi.vip' || /\.ashdi\.vip$/i.test(parsed.hostname))) {
+                pageUrl = parsed.href;
+            }
+        } catch (e) {}
+
+        var root = $('<div class="atl-full-player"><div class="atl-player-toolbar"><button type="button" class="atl-player-back selector">← Назад до тайтлу</button></div><div class="atl-full-player-status">Завантаження плеєра ASHDI…</div></div>');
         var back = root.find('.atl-player-back');
+        var status = root.find('.atl-full-player-status');
+        var frame = null;
+
+        if (pageUrl) {
+            frame = document.createElement('iframe');
+            frame.className = 'atl-ashdi-frame';
+            frame.setAttribute('title', 'Плеєр ASHDI');
+            frame.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; encrypted-media');
+            frame.setAttribute('allowfullscreen', 'allowfullscreen');
+            frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            frame.src = pageUrl;
+            frame.addEventListener('load', function () {
+                status.text('Якщо відео не почалося, натисніть Play у плеєрі ASHDI.');
+                setTimeout(function () { if (status.parentNode) status.remove(); }, 3500);
+            });
+            root.append(frame);
+        } else {
+            status.text('Некоректна адреса плеєра ASHDI. Поверніться до тайтлу.');
+        }
+
         function goBack() {
             if (Lampa.Activity && Lampa.Activity.backward) Lampa.Activity.backward();
         }
@@ -1378,9 +1407,9 @@ function posterUrl(raw, base) {
             Lampa.Controller.add('content', {
                 toggle: function () {
                     Lampa.Controller.collectionSet(root);
-                    Lampa.Controller.collectionFocus(false, root);
+                    Lampa.Controller.collectionFocus(back[0], root);
                 },
-                left: function () { Lampa.Controller.toggle('menu'); },
+                left: function () {},
                 right: function () {},
                 up: function () {},
                 down: function () {},
@@ -1388,11 +1417,18 @@ function posterUrl(raw, base) {
             });
             Lampa.Controller.toggle('content');
             Lampa.Controller.collectionSet(root);
-            Lampa.Controller.collectionFocus(false, root);
+            Lampa.Controller.collectionFocus(back[0], root);
         };
         this.stop = function () {};
         this.render = function () { return root; };
-        this.destroy = function () { root.remove(); };
+        this.destroy = function () {
+            if (frame) {
+                frame.src = 'about:blank';
+                frame.remove();
+                frame = null;
+            }
+            root.remove();
+        };
     }
 
     function addMenu() {
