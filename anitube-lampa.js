@@ -2,8 +2,9 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.9';
+    var VERSION = '0.3.10';
     var BASE = 'https://anitube.in.ua/';
+    var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
@@ -147,9 +148,30 @@ function posterUrl(raw, base) {
     }
 
     function requestText(network, url, success, failure, headers, postData, requestOptions) {
-        var options = { dataType: 'text', timeout: 25000, headers: headers || {} };
+        var requestUrl = url;
+        var requestHeaders = headers || {};
+        var isAniTubeRequest = false;
+
+        try {
+            var target = new URL(url);
+            if (target.protocol === 'https:' &&
+                (target.hostname.toLowerCase() === 'anitube.in.ua' || target.hostname.toLowerCase() === 'www.anitube.in.ua')) {
+                requestUrl = PROXY + encodeURIComponent(target.href);
+                isAniTubeRequest = true;
+
+                // Referer браузера не можна надійно встановити з JavaScript.
+                // Передаємо його окремим дозволеним заголовком, який Worker перевіряє.
+                requestHeaders = {};
+                Object.keys(headers || {}).forEach(function (key) {
+                    if (key.toLowerCase() === 'referer') requestHeaders['X-AniTube-Referer'] = headers[key];
+                    else requestHeaders[key] = headers[key];
+                });
+            }
+        } catch (e) {}
+
+        var options = { dataType: 'text', timeout: 25000, headers: requestHeaders };
         if (requestOptions) Object.keys(requestOptions).forEach(function (key) { options[key] = requestOptions[key]; });
-        network.native(url, function (data) {
+        network.native(requestUrl, function (data) {
             var body;
             if (typeof data === 'string') body = data;
             else if (data && typeof data === 'object') {
