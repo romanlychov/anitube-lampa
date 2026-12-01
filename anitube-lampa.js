@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.20';
+    var VERSION = '0.3.21';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -132,8 +132,8 @@ function posterUrl(raw, base) {
             + '.atl-player-frame.atl-anitube-frame{height:52em;background:#101722;}'
             + '.atl-open-player{display:block;width:100%;padding:1.1em;text-align:left;background:#152b39;border:1px solid #20aeb2;border-radius:.45em;color:#fff;font-size:1.05em;}'
             + '.atl-full-player{position:fixed;top:0;right:0;bottom:0;left:0;z-index:9999;width:100%;height:100%;background:#000;}'
-            + '.atl-player-toolbar{position:absolute;top:1em;left:1em;right:1em;z-index:3;display:flex;justify-content:flex-start;}'
-            + '.atl-player-back{padding:.85em 1.2em;border:1px solid #20b8b2;border-radius:.45em;background:#142a38;color:#fff;font-size:1em;}'
+            + '.atl-player-toolbar{position:absolute;top:auto;bottom:1.5em;left:1.5em;right:1.5em;z-index:20;display:flex;justify-content:flex-start;pointer-events:none;}'
+            + '.atl-player-back{position:relative;z-index:21;pointer-events:auto;padding:1em 1.4em;border:2px solid #20b8b2;border-radius:.5em;background:rgba(20,42,56,.96);color:#fff;font-size:1.05em;}'
             + '.atl-player-placeholder{position:absolute;inset:5.5em 1.5em 1.5em;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1.2em;text-align:center;color:#dce8f2;}'
             + '.atl-player-placeholder-title{font-size:1.5em;font-weight:600;}'
             + '.atl-player-placeholder-text{max-width:48em;color:#aebdca;line-height:1.6;font-size:1em;}'
@@ -1371,7 +1371,7 @@ function posterUrl(raw, base) {
         try {
             var parsed = new URL(object.url || '');
             if (parsed.protocol === 'https:' &&
-                (parsed.hostname.toLowerCase() === 'ashdi.vip' || /\.ashdi\.vip$/i.test(parsed.hostname))) {
+                (parsed.hostname.toLowerCase() === 'ashdi.vip' || /\\.ashdi\\.vip$/i.test(parsed.hostname))) {
                 pageUrl = parsed.href;
             }
         } catch (e) {}
@@ -1380,6 +1380,19 @@ function posterUrl(raw, base) {
         var back = root.find('.atl-player-back');
         var status = root.find('.atl-full-player-status');
         var frame = null;
+        var stopped = false;
+
+        function stopPlayback() {
+            if (stopped) return;
+            stopped = true;
+            if (frame) {
+                // Спочатку від'єднуємо сторінку плеєра, щоб негайно припинити звук і відео.
+                frame.onload = null;
+                frame.src = 'about:blank';
+                if (frame.parentNode) frame.parentNode.removeChild(frame);
+                frame = null;
+            }
+        }
 
         if (pageUrl) {
             frame = document.createElement('iframe');
@@ -1390,6 +1403,7 @@ function posterUrl(raw, base) {
             frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
             frame.src = pageUrl;
             frame.addEventListener('load', function () {
+                if (stopped) return;
                 status.text('Якщо відео не почалося, натисніть Play у плеєрі ASHDI.');
                 setTimeout(function () { if (status[0] && status[0].parentNode) status.remove(); }, 3500);
             });
@@ -1399,9 +1413,15 @@ function posterUrl(raw, base) {
         }
 
         function goBack() {
+            stopPlayback();
             if (Lampa.Activity && Lampa.Activity.backward) Lampa.Activity.backward();
         }
-        back.on('hover:enter click', goBack);
+        back.on('hover:enter', goBack);
+        back.on('click', function (event) {
+            if (event && event.preventDefault) event.preventDefault();
+            if (event && event.stopPropagation) event.stopPropagation();
+            goBack();
+        });
         this.create = function () { return root; };
         this.start = function () {
             Lampa.Controller.add('content', {
@@ -1419,14 +1439,14 @@ function posterUrl(raw, base) {
             Lampa.Controller.collectionSet(root);
             Lampa.Controller.collectionFocus(back[0], root);
         };
-        this.stop = function () {};
+        this.stop = function () {
+            // Lampa може залишити Activity у стеку під час переходу до каталогу/меню.
+            // Не покладаємося лише на destroy: зупиняємо iframe вже при втраті активності.
+            stopPlayback();
+        };
         this.render = function () { return root; };
         this.destroy = function () {
-            if (frame) {
-                frame.src = 'about:blank';
-                frame.remove();
-                frame = null;
-            }
+            stopPlayback();
             root.remove();
         };
     }
