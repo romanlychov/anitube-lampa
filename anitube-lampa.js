@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.26';
+    var VERSION = '0.3.27';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -666,12 +666,13 @@ function posterUrl(raw, base) {
 
         function syncNavigation(focusFirst) {
             if (!alive) return;
-            Lampa.Controller.collectionSet(scroll.render(true));
-            if (focusFirst) Lampa.Controller.collectionFocus(false, scroll.render(true));
+            var collection = scroll.render();
+            Lampa.Controller.collectionSet(collection);
+            if (focusFirst) Lampa.Controller.collectionFocus(false, collection);
         }
 
         function focusScroll(element) {
-            scroll.update(element);
+            scroll.update($(element), true);
         }
 
         function showError(message) {
@@ -848,7 +849,7 @@ function posterUrl(raw, base) {
         });
         root.find('.atl-refresh').on('hover:focus', function () { focusScroll(this); }).on('hover:enter click', function () { load(currentUrl); });
 
-        this.create = function () { load(currentUrl); return scroll.render(true); };
+        this.create = function () { load(currentUrl); return scroll.render(); };
         this.start = function () {
             Lampa.Controller.add('content', {
                 toggle: function () { syncNavigation(true); },
@@ -865,7 +866,7 @@ function posterUrl(raw, base) {
             syncNavigation(false);
         };
         this.stop = function () {};
-        this.render = function () { return scroll.render(true); };
+        this.render = function () { return scroll.render(); };
         this.destroy = function () {
             alive = false;
             if (useNativeKeyboard && Lampa.Keypad) Lampa.Keypad.enable();
