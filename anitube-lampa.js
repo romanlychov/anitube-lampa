@@ -2,9 +2,10 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.16';
+    var VERSION = '0.3.17';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
+    var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
@@ -620,23 +621,22 @@ function posterUrl(raw, base) {
     }
 
     function resolveAshdiVod(vodUrl, network, success, failure) {
-        requestText(network, vodUrl, function (html) {
-            var source = String(html || '').replace(/\\\//g, '/').replace(/&amp;/g, '&');
-            var fileMatch = source.match(/\bfile\s*:\s*(['"])(https?:\/\/[^'"]+)\1/i);
-            if (!fileMatch || !/\.m3u8(?:[?#]|$)/i.test(fileMatch[2])) {
-                failure('ASHDI відкрив сторінку, але адресу HLS-потоку в ній не знайдено.');
+        // Сторінку ASHDI та HLS запитує серверний Worker: браузер не читає
+        // ashdi.vip напряму через відсутній дозвіл CORS.
+        requestText(network, ASHDI_RESOLVER + encodeURIComponent(vodUrl), function (raw) {
+            var result;
+            try { result = JSON.parse(raw); } catch (e) {
+                failure('Серверний резолвер ASHDI повернув некоректну відповідь.');
                 return;
             }
-
-            var posterMatch = source.match(/\bposter\s*:\s*(['"])(https?:\/\/[^'"]+)\1/i);
-            success({
-                streamUrl: fileMatch[2],
-                poster: posterMatch ? posterMatch[2] : ''
-            });
+            if (!result || !result.streamUrl) {
+                failure(result && result.error ? result.error : 'Не вдалося отримати HLS-посилання ASHDI.');
+                return;
+            }
+            success({ streamUrl: result.streamUrl, poster: result.poster || '' });
         }, function (message) {
-            failure('Не вдалося прочитати сторінку ASHDI: ' + message +
-                '. Якщо це обмеження доступу браузера, потрібен окремий серверний резолвер.');
-        }, { 'Referer': BASE, 'Accept': 'text/html,application/xhtml+xml' });
+            failure('Не вдалося звернутися до серверного резолвера ASHDI: ' + message);
+        }, { 'Accept': 'application/json' });
     }
 
     function showNotice(message) {
