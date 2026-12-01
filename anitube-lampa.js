@@ -985,7 +985,7 @@ function posterUrl(raw, base) {
                     return;
                 }
 
-                if (host === 'moonanime.net' || /\\.moonanime\\.net$/.test(host)) {
+                if (host === 'moonanime.net' || /\.moonanime\.net$/.test(host)) {
                     openProviderFrame(episode, label, 'MOON');
                     return;
                 }
@@ -1386,10 +1386,11 @@ function posterUrl(raw, base) {
         var pageUrl = '';
         try {
             var parsed = new URL(object.url || '');
-            if (parsed.protocol === 'https:' &&
-                (parsed.hostname.toLowerCase() === 'ashdi.vip' || /\\.ashdi\\.vip$/i.test(parsed.hostname))) {
-                pageUrl = parsed.href;
-            }
+            var host = parsed.hostname.toLowerCase();
+            var allowed = host === 'ashdi.vip' || /\.ashdi\.vip$/.test(host) ||
+                host === 'fenixplay.xyz' || /\.fenixplay\.xyz$/.test(host) ||
+                host === 'moonanime.net' || /\.moonanime\.net$/.test(host);
+            if (parsed.protocol === 'https:' && allowed) pageUrl = parsed.href;
         } catch (e) {}
 
         var provider = String(object.playerType || 'ashdi').toUpperCase();
