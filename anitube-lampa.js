@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.25';
+    var VERSION = '0.3.26';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -1535,7 +1535,7 @@ function posterUrl(raw, base) {
 
     function addMenu() {
         if ($('.atl-menu-item').length) return;
-        var item = $('<li class="menu__item selector atl-menu-item"><div class="menu__ico"><img src="https://romanlychov.github.io/anitube-lampa/anitube-icon.svg" alt="" style="width:2.5em;height:2.5em;object-fit:contain"></div><div class="menu__text">AniTube</div></li>');
+        var item = $('<li class="menu__item selector atl-menu-item"><div class="menu__ico"><img src="https://romanlychov.github.io/anitube-lampa/anitube-icon.svg" alt="" style="width:2.5em;height:2.5em;object-fit:contain"></div><div class="menu__text">AniTube <span class="atl-menu-version" style="font-size:.68em;opacity:.72;font-weight:400;white-space:nowrap">(' + VERSION + ')</span></div></li>');
         item.on('hover:enter', function () {
             Lampa.Activity.push({ url: '', title: 'AniTube', component: LIST, page: 1, sourceUrl: BASE + 'f/sort=date/order=desc/page/1/' });
         });
