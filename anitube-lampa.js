@@ -194,7 +194,7 @@ function posterUrl(raw, base) {
             if (isAniTubeRequest) {
                 var responseBody = '';
                 var responseHeaders = '';
-                try { responseBody = String(xhr && xhr.responseText || '').replace(/\\s+/g, ' ').slice(0, 700); } catch (debugError) {}
+                try { responseBody = String(xhr && xhr.responseText || '').replace(/\s+/g, ' ').slice(0, 700); } catch (debugError) {}
                 try { responseHeaders = String(xhr && xhr.getAllResponseHeaders ? xhr.getAllResponseHeaders() : '').slice(0, 1200); } catch (debugError) {}
                 var upstreamStatus = '';
                 try { upstreamStatus = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('X-AniTube-Upstream-Status') || '' : ''; } catch (debugError) {}
