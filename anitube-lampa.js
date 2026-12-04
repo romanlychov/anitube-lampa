@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.27';
+    var VERSION = '0.3.28';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -675,6 +675,43 @@ function posterUrl(raw, base) {
             scroll.update($(element), true);
         }
 
+        // Резервна навігація каталогу напряму через Controller.focus.
+        // Вона не залежить від Navigator.canmove(), який на деяких збірках
+        // Lampa не переводить фокус між динамічно доданими картками.
+        function moveCatalogFocus(direction) {
+            var nodes = root.find('.selector:visible').toArray();
+            if (!nodes.length) return false;
+
+            var current = root.find('.selector.focus:visible').get(0);
+            if (!current) {
+                Lampa.Controller.focus($(nodes[0]));
+                return true;
+            }
+
+            var from = current.getBoundingClientRect();
+            var fx = from.left + from.width / 2;
+            var fy = from.top + from.height / 2;
+            var best = null;
+            var bestScore = Infinity;
+
+            nodes.forEach(function (node) {
+                if (node === current) return;
+                var rect = node.getBoundingClientRect();
+                var dx = rect.left + rect.width / 2 - fx;
+                var dy = rect.top + rect.height / 2 - fy;
+                var primary = direction === 'left' ? -dx : direction === 'right' ? dx : direction === 'up' ? -dy : dy;
+                var secondary = direction === 'left' || direction === 'right' ? Math.abs(dy) : Math.abs(dx);
+                if (primary <= 2) return;
+                var score = primary + secondary * 2.2;
+                if (score < bestScore) { bestScore = score; best = node; }
+            });
+
+            if (!best) return false;
+            Lampa.Controller.focus($(best));
+            scroll.update($(best), true);
+            return true;
+        }
+
         function showError(message) {
             status.text('Не вдалося завантажити каталог: ' + message + '. Перевірте інтернет і спробуйте ще раз.');
             syncNavigation(false);
@@ -854,12 +891,13 @@ function posterUrl(raw, base) {
             Lampa.Controller.add('content', {
                 toggle: function () { syncNavigation(true); },
                 left: function () {
-                    if (Navigator.canmove('left')) Navigator.move('left');
-                    else Lampa.Controller.toggle('menu');
+                    if (!moveCatalogFocus('left')) Lampa.Controller.toggle('menu');
                 },
-                right: function () { if (Navigator.canmove('right')) Navigator.move('right'); },
-                up: function () { if (Navigator.canmove('up')) Navigator.move('up'); else Lampa.Controller.toggle('head'); },
-                down: function () { if (Navigator.canmove('down')) Navigator.move('down'); },
+                right: function () { moveCatalogFocus('right'); },
+                up: function () {
+                    if (!moveCatalogFocus('up')) Lampa.Controller.toggle('head');
+                },
+                down: function () { moveCatalogFocus('down'); },
                 back: function () { Lampa.Activity.backward(); }
             });
             Lampa.Controller.toggle('content');
