@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.29';
+    var VERSION = '0.3.30';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -634,8 +634,15 @@ function posterUrl(raw, base) {
                 return;
             }
             success({ streamUrl: result.streamUrl, poster: result.poster || '' });
-        }, function (message) {
-            failure('Не вдалося звернутися до серверного резолвера ASHDI: ' + message);
+        }, function (message, xhr) {
+            var details = '';
+            if (xhr) {
+                var status = Number(xhr.status || 0);
+                var body = '';
+                try { body = String(xhr.responseText || '').replace(/\\s+/g, ' ').slice(0, 350); } catch (e) {}
+                details = ' (HTTP ' + status + (body ? ': ' + body : '') + ')';
+            }
+            failure('Не вдалося звернутися до серверного резолвера ASHDI: ' + message + details);
         }, { 'Accept': 'application/json' });
     }
 
@@ -880,6 +887,9 @@ function posterUrl(raw, base) {
             if (Lampa.Input && Lampa.Input.edit) {
                 Lampa.Input.edit({ title: 'Пошук аніме', value: input.val(), free: true, nomic: true }, function (value) {
                     input.val(value || '');
+                    // Після закриття екранної клавіатури повертаємо активний контролер каталогу.
+                    // Інакше Lampa може залишити фокус на контролері клавіатури: стрілки й Back не доходять до ListScreen.
+                    Lampa.Controller.toggle('content');
                     doSearch();
                 });
             }
