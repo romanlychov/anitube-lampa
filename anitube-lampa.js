@@ -2,7 +2,7 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.28';
+    var VERSION = '0.3.29';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
@@ -684,7 +684,7 @@ function posterUrl(raw, base) {
 
             var current = root.find('.selector.focus:visible').get(0);
             if (!current) {
-                Lampa.Controller.focus($(nodes[0]));
+                Lampa.Controller.focus(nodes[0]);
                 return true;
             }
 
@@ -707,7 +707,7 @@ function posterUrl(raw, base) {
             });
 
             if (!best) return false;
-            Lampa.Controller.focus($(best));
+            Lampa.Controller.focus(best);
             scroll.update($(best), true);
             return true;
         }
