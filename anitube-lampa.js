@@ -561,7 +561,7 @@ function posterUrl(raw, base) {
         url = normalizeFenixMediaUrl(url);
         if (!url) return '';
         if (!/^https?:\/\//i.test(url)) url = absolute(url, 'https://media.fenixplay.xyz/');
-        if (token && !/[?&]token=/.test(url)) {
+        if (token && !/[?&](?:token|grant)=/i.test(url)) {
             var hash = '', hashAt = url.indexOf('#');
             if (hashAt > -1) { hash = url.slice(hashAt); url = url.slice(0, hashAt); }
             url = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(token) + hash;
@@ -1246,7 +1246,7 @@ function posterUrl(raw, base) {
                     return track && track.track_type !== 'sub' && (track.hls_url || track.cast_avc_url);
                 });
                 var subtitles = (episode.subtitles || []).filter(function (sub) {
-                    return sub && sub.url && sub.kind !== 'signs' && sub.kind !== 'forced';
+                    return sub && sub.url;
                 }).map(function (sub) {
                     return {
                         lang: sub.language || 'uk',
