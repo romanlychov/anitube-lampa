@@ -15,6 +15,7 @@
 const ALLOWED_HOSTS = new Set(["anitube.in.ua", "www.anitube.in.ua"]);
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 4;
+const UPSTREAM_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
 
 function allowedOrigins(env) {
   const configured = (env.ALLOWED_ORIGINS || "https://yumata.github.io")
@@ -77,7 +78,7 @@ function ashdiHeaders(request, pageRequest, mediaReferer) {
     headers.set("Origin", "https://ashdi.vip");
     headers.set("Referer", mediaReferer || "https://ashdi.vip/");
   }
-  const ua = request.headers.get("User-Agent") || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+  const ua = UPSTREAM_USER_AGENT;
   headers.set("User-Agent", ua);
   for (const name of ["Range", "If-Range"]) {
     const value = request.headers.get(name);
@@ -212,8 +213,7 @@ async function fetchMoon(request, target) {
   let current = target;
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
     const headers = new Headers({ "Accept": "*/*", "Origin": "https://moonanime.net" });
-    const ua = request.headers.get("User-Agent");
-    if (ua) headers.set("User-Agent", ua);
+    headers.set("User-Agent", UPSTREAM_USER_AGENT);
     for (const name of ["Range", "If-Range"]) {
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
@@ -261,7 +261,7 @@ async function handleMoon(request, env, origin, workerUrl) {
           "Sec-Fetch-User": "?1", "Upgrade-Insecure-Requests": "1",
           "sec-ch-ua": '"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"',
           "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Windows"',
-          "User-Agent": request.headers.get("User-Agent") || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
+          "User-Agent": UPSTREAM_USER_AGENT
         },
         redirect: "follow", cf: { cacheTtl: 0, cacheEverything: false }
       });
@@ -536,7 +536,7 @@ async function handleFenixResolve(request, env, origin) {
   try { target = new URL(rawTarget); } catch { return jsonResponse(400, "Invalid FENIX page URL", origin, env); }
   if (!isFenixPage(target)) return jsonResponse(403, "Only FENIX /vod/ pages are allowed", origin, env);
   try {
-    const ua = request.headers.get("User-Agent") || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+    const ua = UPSTREAM_USER_AGENT;
     const page = await fetch(target.toString(), {
       headers: {
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
