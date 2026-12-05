@@ -20,7 +20,7 @@ function request(net,url,ok,bad,method,body,referer){
  },function(xhr,error){
   var message=net.errorDecode?net.errorDecode(xhr,error):String(error||'Помилка мережі');
   bad(message+(xhr&&xhr.status?' (HTTP '+xhr.status+')':''));
- },body||null,{dataType:'text',timeout:25000,headers:headers});
+ },body||null,{type:method||'GET',dataType:'text',timeout:25000,headers:headers});
 }
 function norm(v){return String(v||'').toLowerCase().replace(/ё/g,'е').replace(/і/g,'и').replace(/ї/g,'и').replace(/ґ/g,'г').replace(/[^\p{L}\p{N}]+/gu,' ').replace(/\s+/g,' ').trim();}
 function clean(v){return String(v||'').replace(/\s+/g,' ').replace(/\s+(?:Рік виходу аніме:|Рік випуску аніме:|Серій:|Жанр:|Категорія:|Переклад:|Ролі озвучували:|Опис:)[\s\S]*$/i,'').replace(/\s*(?:українською онлайн|дивитися онлайн).*$/i,'').trim();}
