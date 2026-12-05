@@ -46,7 +46,7 @@ https://romanlychov.github.io/anitube-lampa/anitube-lampa.js
 
 ## Cloudflare Worker
 
-Для запитів до AniTube потрібен окремо розгорнутий Worker. Поточна адреса, налаштована в плагіні: `https://anitube-lampa-proxy.romanlychov.workers.dev/`. Код Worker зберігається в `cloudflare/worker.js`. Він проксирує HTML каталогу AniTube, а також має окремі обмежені маршрути `/ashdi/resolve` і `/ashdi/proxy` для отримання ASHDI HLS та переписування посилань маніфесту й сегментів. Після оновлення цього файла в репозиторії потрібно також оновити код уже створеного Worker у Cloudflare та натиснути Deploy. У змінній `ALLOWED_ORIGINS` має бути `https://yumata.github.io`. Після оновлення Worker до версії 0.3.23 замініть його код у Cloudflare Dashboard та натисніть Deploy; без цього новий ASHDI HLS-шлях не запрацює. Worker обробляє GET-запити до AniTube та POST лише до `/anime/` для пошуку; він не є проксі для відеопотоків або сторонніх плеєрів.
+Для роботи каталогу й відтворення потрібен окремо розгорнутий Worker. Поточна адреса: `https://anitube-lampa-proxy.romanlychov.workers.dev/`. Код зберігається в `cloudflare/worker.js`. Він проксирує AniTube, ASHDI, MOON та медіафайли FENIX. У версії 0.3.31 оновлено ASHDI-заголовки та дозволені адреси потоків; додано маршрути `/moon/resolve`, `/moon/proxy` для отримання підписаного MOON HLS і переписування сегментів, а також `/fenix/proxy` для підписаних маніфестів, аудіо та субтитрів FENIX. Після кожного оновлення `cloudflare/worker.js` потрібно вручну замінити код у Cloudflare Dashboard → Workers & Pages → `anitube-lampa-proxy` → Edit code та натиснути Deploy. Змінна `ALLOWED_ORIGINS` має залишатися `https://yumata.github.io`.
 
 ## Архітектура
 
