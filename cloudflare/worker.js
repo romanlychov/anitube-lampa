@@ -47,21 +47,29 @@ function jsonResponse(status, message, origin, env) {
 }
 
 const ASHDI_HOSTS = new Set(["ashdi.vip", "www.ashdi.vip"]);
-const ASHDI_STREAM_PREFIXES = ["/content/stream/", "/video01/"];
+const ASHDI_STREAM_PREFIXES = ["/content/stream/", "/video01/", "/video05/", "/video5/"];
 
 function isAshdiTarget(url, streamOnly) {
-  return url.protocol === "https:" &&
-    ASHDI_HOSTS.has(url.hostname.toLowerCase()) &&
-    !url.username && !url.password &&
-    (!streamOnly || ASHDI_STREAM_PREFIXES.some((prefix) => url.pathname.startsWith(prefix)));
+  const host = url.hostname.toLowerCase();
+  const hostAllowed = ASHDI_HOSTS.has(host) || (streamOnly && /^[a-z0-9-]+\.ashdi\.vip$/.test(host));
+  return url.protocol === "https:" && hostAllowed && !url.username && !url.password &&
+    (!streamOnly
+      ? ASHDI_HOSTS.has(host) && /^\/vod\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)
+      : ASHDI_STREAM_PREFIXES.some((prefix) => url.pathname.startsWith(prefix)));
 }
-
-function ashdiHeaders(request, target) {
+function ashdiHeaders(request, pageRequest) {
   const headers = new Headers({
-    "Accept": "*/*",
-    "Origin": "https://ashdi.vip",
-    "Referer": "https://ashdi.vip/"
+    "Accept": pageRequest ? "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" : "*/*"
   });
+  if (pageRequest) {
+    headers.set("Referer", "https://anitube.in.ua/");
+    headers.set("Sec-Fetch-Dest", "iframe");
+    headers.set("Sec-Fetch-Mode", "navigate");
+    headers.set("Sec-Fetch-Site", "cross-site");
+  } else {
+    headers.set("Origin", "https://ashdi.vip");
+    headers.set("Referer", "https://ashdi.vip/");
+  }
   const ua = request.headers.get("User-Agent");
   if (ua) headers.set("User-Agent", ua);
   for (const name of ["Range", "If-Range"]) {
@@ -70,7 +78,6 @@ function ashdiHeaders(request, target) {
   }
   return headers;
 }
-
 function ashdiProxyUrl(workerUrl, target) {
   const result = new URL(workerUrl);
   result.pathname = "/ashdi/proxy";
@@ -78,13 +85,12 @@ function ashdiProxyUrl(workerUrl, target) {
   result.searchParams.set("url", target);
   return result.toString();
 }
-
-async function fetchAshdi(request, target) {
+async function fetchAshdi(request, target, pageRequest) {
   let current = target;
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
     const upstream = await fetch(current.toString(), {
       method: request.method === "HEAD" ? "HEAD" : "GET",
-      headers: ashdiHeaders(request, current),
+      headers: ashdiHeaders(request, pageRequest),
       redirect: "manual",
       cf: { cacheTtl: 0, cacheEverything: false }
     });
@@ -92,97 +98,67 @@ async function fetchAshdi(request, target) {
     const location = upstream.headers.get("Location");
     if (!location || redirects === MAX_REDIRECTS) throw new Error("ASHDI redirect limit reached");
     const next = new URL(location, current);
-    const isPage = target.pathname.startsWith("/vod/");
-    const allowedRedirect = isPage
-      ? isAshdiTarget(next, false) && /^\/vod\/[A-Za-z0-9_-]+\/?$/.test(next.pathname)
-      : isAshdiTarget(next, true);
-    if (!allowedRedirect) throw new Error("ASHDI redirected outside the allowed host/path");
+    if (!isAshdiTarget(next, !pageRequest)) throw new Error("ASHDI redirected outside the allowed host/path");
     current = next;
   }
   throw new Error("ASHDI redirect limit reached");
 }
-
 function rewriteAshdiManifest(text, manifestUrl, workerUrl) {
   function route(uri) {
     let absolute;
     try { absolute = new URL(uri, manifestUrl); } catch { return uri; }
-    if (!isAshdiTarget(absolute, true)) return uri;
-    return ashdiProxyUrl(workerUrl, absolute.toString());
+    return isAshdiTarget(absolute, true) ? ashdiProxyUrl(workerUrl, absolute.toString()) : uri;
   }
   return String(text).split(/\r?\n/).map((line) => {
     const trimmed = line.trim();
     if (!trimmed) return line;
-    if (trimmed.charAt(0) === "#") {
-      return line.replace(/URI="([^"]+)"/g, (all, uri) => 'URI="' + route(uri) + '"');
-    }
+    if (trimmed.charAt(0) === "#") return line.replace(/URI="([^"]+)"/g, (all, uri) => 'URI="' + route(uri) + '"');
     return route(trimmed);
   }).join("\n");
 }
-
 async function handleAshdi(request, env, origin, workerUrl) {
   const url = new URL(request.url);
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    return jsonResponse(405, "Only GET and HEAD are supported for ASHDI", origin, env);
-  }
+  if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse(405, "Only GET and HEAD are supported for ASHDI", origin, env);
   const rawTarget = url.searchParams.get("url");
   if (!rawTarget || rawTarget.length > 8000) return jsonResponse(400, "Missing or oversized ASHDI url", origin, env);
-
   let target;
-  try { target = new URL(rawTarget); }
-  catch { return jsonResponse(400, "Invalid ASHDI url", origin, env); }
-
+  try { target = new URL(rawTarget); } catch { return jsonResponse(400, "Invalid ASHDI url", origin, env); }
   const resolving = url.pathname === "/ashdi/resolve";
   if (resolving) {
-    if (!isAshdiTarget(target, false) || !/^\/vod\/[A-Za-z0-9_-]+\/?$/.test(target.pathname)) {
-      return jsonResponse(403, "Only ASHDI /vod/ pages are allowed", origin, env);
-    }
+    if (!isAshdiTarget(target, false)) return jsonResponse(403, "Only ASHDI /vod/ pages are allowed", origin, env);
     try {
-      const result = await fetchAshdi(request, target);
+      const result = await fetchAshdi(request, target, true);
       if (!result.upstream.ok) return jsonResponse(result.upstream.status, "ASHDI page returned HTTP " + result.upstream.status, origin, env);
-      const html = await result.upstream.text();
-      const source = html.replace(/\\\//g, "/").replace(/&amp;/g, "&");
+      const source = (await result.upstream.text()).replace(/\\\//g, "/").replace(/&amp;/g, "&");
       const fileMatch = source.match(/\bfile\s*:\s*(['"])(https?:\/\/[^'"]+)\1/i);
       if (!fileMatch) return jsonResponse(502, "ASHDI page did not contain a Playerjs file URL", origin, env);
       let stream;
       try { stream = new URL(fileMatch[2]); } catch { return jsonResponse(502, "ASHDI returned an invalid stream URL", origin, env); }
       if (!isAshdiTarget(stream, true) || !/\.m3u8(?:[?#]|$)/i.test(stream.href)) {
-        const safeHost = stream.hostname.toLowerCase();
-        const safePath = stream.pathname.slice(0, 240);
-        return jsonResponse(502, "ASHDI returned an unsupported stream address (host=" + safeHost + ", path=" + safePath + ")", origin, env);
+        return jsonResponse(502, "ASHDI returned an unsupported stream address (host=" + stream.hostname.toLowerCase() + ", path=" + stream.pathname.slice(0, 240) + ")", origin, env);
       }
       const posterMatch = source.match(/\bposter\s*:\s*(['"])(https?:\/\/[^'"]+)\1/i);
-      const proxyStream = ashdiProxyUrl(workerUrl, stream.toString());
       const headers = corsHeaders(origin, env);
       headers.set("Content-Type", "application/json; charset=utf-8");
       headers.set("Cache-Control", "no-store");
-      return new Response(JSON.stringify({
-        streamUrl: proxyStream,
-        poster: posterMatch ? posterMatch[2] : "",
-        resolver: "ashdi-worker-v1"
-      }), { status: 200, headers });
+      return new Response(JSON.stringify({ streamUrl: ashdiProxyUrl(workerUrl, stream.toString()), poster: posterMatch ? posterMatch[2] : "", resolver: "ashdi-worker-v2" }), { status: 200, headers });
     } catch (error) {
       return jsonResponse(502, error && error.message ? error.message : "Could not resolve ASHDI page", origin, env);
     }
   }
-
-  if (url.pathname !== "/ashdi/proxy" || !isAshdiTarget(target, true)) {
-    return jsonResponse(403, "Only supported ASHDI media paths are allowed", origin, env);
-  }
-
+  if (url.pathname !== "/ashdi/proxy" || !isAshdiTarget(target, true)) return jsonResponse(403, "Only supported ASHDI media paths are allowed", origin, env);
   try {
-    const result = await fetchAshdi(request, target);
+    const result = await fetchAshdi(request, target, false);
     const upstream = result.upstream;
     const contentType = upstream.headers.get("Content-Type") || "";
-    const isManifest = /\.m3u8(?:[?#]|$)/i.test(result.current.pathname) ||
-      /mpegurl|vnd\.apple\.mpegurl/i.test(contentType);
+    const isManifest = /\.m3u8(?:[?#]|$)/i.test(result.current.pathname) || /mpegurl|vnd\.apple\.mpegurl/i.test(contentType);
     const headers = corsHeaders(origin, env);
     headers.set("Cache-Control", "no-store");
     headers.set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified");
     headers.set("X-Ashdi-Proxy", "1");
     if (isManifest && upstream.ok) {
-      const body = rewriteAshdiManifest(await upstream.text(), result.current.toString(), workerUrl);
       headers.set("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
-      return new Response(body, { status: upstream.status, headers });
+      return new Response(rewriteAshdiManifest(await upstream.text(), result.current.toString(), workerUrl), { status: upstream.status, headers });
     }
     for (const name of ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"]) {
       const value = upstream.headers.get(name);
@@ -191,6 +167,213 @@ async function handleAshdi(request, env, origin, workerUrl) {
     return new Response(upstream.body, { status: upstream.status, headers });
   } catch (error) {
     return jsonResponse(502, error && error.message ? error.message : "Could not fetch ASHDI media", origin, env);
+  }
+}
+
+/* MOON signed HLS: iframe page -> s.moonanime.net manifest -> s3.mooncdn.wtf segments. */
+const MOON_HOST = "moonanime.net";
+const MOON_STREAM_HOSTS = new Set(["s.moonanime.net", "s3.mooncdn.wtf"]);
+function isMoonPage(url) {
+  return url.protocol === "https:" && url.hostname.toLowerCase() === MOON_HOST && !url.username && !url.password &&
+    /^\/iframe\/[a-z0-9]+\/?$/i.test(url.pathname);
+}
+function isMoonMedia(url) {
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== "https:" || !MOON_STREAM_HOSTS.has(host) || url.username || url.password) return false;
+  if (host === "s3.mooncdn.wtf") return /^\/stream\d+\//i.test(url.pathname);
+  return url.pathname.startsWith("/content/stream/") ||
+    (/^\/content\/anime\/share\//i.test(url.pathname) && /\.(?:vtt|srt|ass)$/i.test(url.pathname));
+}
+function moonProxyUrl(workerUrl, target) {
+  const result = new URL(workerUrl);
+  result.pathname = "/moon/proxy";
+  result.search = "";
+  result.searchParams.set("url", target);
+  return result.toString();
+}
+async function fetchMoon(request, target) {
+  let current = target;
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+    const headers = new Headers({ "Accept": "*/*", "Origin": "https://moonanime.net", "Referer": "https://moonanime.net/iframe/" });
+    const ua = request.headers.get("User-Agent");
+    if (ua) headers.set("User-Agent", ua);
+    for (const name of ["Range", "If-Range"]) {
+      const value = request.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    const upstream = await fetch(current.toString(), { method: request.method === "HEAD" ? "HEAD" : "GET", headers, redirect: "manual", cf: { cacheTtl: 0, cacheEverything: false } });
+    if (!REDIRECT_STATUSES.has(upstream.status)) return { upstream, current };
+    const location = upstream.headers.get("Location");
+    if (!location || redirects === MAX_REDIRECTS) throw new Error("MOON redirect limit reached");
+    const next = new URL(location, current);
+    if (!isMoonMedia(next)) throw new Error("MOON redirected outside supported media hosts");
+    current = next;
+  }
+  throw new Error("MOON redirect limit reached");
+}
+function rewriteMoonManifest(text, manifestUrl, workerUrl) {
+  function route(uri) {
+    let absolute;
+    try { absolute = new URL(uri, manifestUrl); } catch { return uri; }
+    return isMoonMedia(absolute) ? moonProxyUrl(workerUrl, absolute.toString()) : uri;
+  }
+  return String(text).split(/\r?\n/).map((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return line;
+    if (trimmed.charAt(0) === "#") return line.replace(/URI="([^"]+)"/g, (all, uri) => 'URI="' + route(uri) + '"');
+    return route(trimmed);
+  }).join("\n");
+}
+async function handleMoon(request, env, origin, workerUrl) {
+  const url = new URL(request.url);
+  if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse(405, "Only GET and HEAD are supported for MOON", origin, env);
+  const rawTarget = url.searchParams.get("url");
+  if (!rawTarget || rawTarget.length > 10000) return jsonResponse(400, "Missing or oversized MOON url", origin, env);
+  let target;
+  try { target = new URL(rawTarget); } catch { return jsonResponse(400, "Invalid MOON url", origin, env); }
+  if (url.pathname === "/moon/resolve") {
+    if (!isMoonPage(target)) return jsonResponse(403, "Only MOON /iframe/ pages are allowed", origin, env);
+    try {
+      const upstream = await fetch(target.toString(), {
+        headers: {
+          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Referer": "https://anitube.in.ua/", "Sec-Fetch-Dest": "iframe",
+          "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "cross-site",
+          "User-Agent": request.headers.get("User-Agent") || "Mozilla/5.0"
+        },
+        redirect: "follow", cf: { cacheTtl: 0, cacheEverything: false }
+      });
+      if (!upstream.ok) return jsonResponse(upstream.status, "MOON iframe returned HTTP " + upstream.status, origin, env);
+      const html = (await upstream.text()).replace(/\\\//g, "/").replace(/&amp;/g, "&").replace(/\\u0026/gi, "&");
+      const matches = html.match(/https?:\/\/s\.moonanime\.net\/content\/stream\/[^"'\\\s<>]+?\.m3u8(?:\?[^"'\\\s<>]*)?/gi) || [];
+      const urls = [];
+      for (const value of matches) {
+        try { const candidate = new URL(value); if (isMoonMedia(candidate) && !urls.includes(candidate.toString())) urls.push(candidate.toString()); } catch {}
+      }
+      urls.sort((a, b) => {
+        const score = (v) => /hls:manifest\.m3u8/i.test(v) ? 0 : /\/quality\/\d+\/index\.m3u8/i.test(v) ? 2 : 1;
+        return score(a) - score(b);
+      });
+      if (!urls.length) return jsonResponse(502, "MOON iframe did not expose a signed HLS manifest URL", origin, env);
+      const subtitles = [];
+      const subPattern = /(?:https?:\/\/s\.moonanime\.net)?\/content\/stream\/[^"'\\\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\\\s<>]*)?/gi;
+      let match;
+      while ((match = subPattern.exec(html))) {
+        if (/thumbnails/i.test(match[0])) continue;
+        try {
+          const candidate = new URL(match[0], "https://s.moonanime.net");
+          if (isMoonMedia(candidate) && !subtitles.some((item) => item.url === candidate.toString())) {
+            subtitles.push({ url: moonProxyUrl(workerUrl, candidate.toString()), label: "Субтитри", lang: "uk" });
+          }
+        } catch {}
+      }
+      const headers = corsHeaders(origin, env);
+      headers.set("Content-Type", "application/json; charset=utf-8");
+      headers.set("Cache-Control", "no-store");
+      return new Response(JSON.stringify({ streamUrl: moonProxyUrl(workerUrl, urls[0]), subtitles, resolver: "moon-worker-v1" }), { status: 200, headers });
+    } catch (error) {
+      return jsonResponse(502, error && error.message ? error.message : "Could not resolve MOON iframe", origin, env);
+    }
+  }
+  if (url.pathname !== "/moon/proxy" || !isMoonMedia(target)) return jsonResponse(403, "Only supported MOON media paths are allowed", origin, env);
+  try {
+    const result = await fetchMoon(request, target);
+    const upstream = result.upstream;
+    const contentType = upstream.headers.get("Content-Type") || "";
+    const isManifest = /\.m3u8(?:[?#]|$)/i.test(result.current.pathname) || /mpegurl|vnd\.apple\.mpegurl/i.test(contentType);
+    const headers = corsHeaders(origin, env);
+    headers.set("Cache-Control", "no-store");
+    headers.set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified");
+    headers.set("X-Moon-Proxy", "1");
+    if (isManifest && upstream.ok) {
+      headers.set("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
+      return new Response(rewriteMoonManifest(await upstream.text(), result.current.toString(), workerUrl), { status: upstream.status, headers });
+    }
+    for (const name of ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"]) {
+      const value = upstream.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    return new Response(upstream.body, { status: upstream.status, headers });
+  } catch (error) {
+    return jsonResponse(502, error && error.message ? error.message : "Could not fetch MOON media", origin, env);
+  }
+}
+
+/* FENIX media proxy: keeps signed media-vie delivery URLs and rewrites nested HLS resources. */
+const FENIX_MEDIA_HOSTS = new Set(["media.fenixplay.xyz", "media-vie.fenixplay.xyz"]);
+function isFenixMedia(url) {
+  return url.protocol === "https:" && FENIX_MEDIA_HOSTS.has(url.hostname.toLowerCase()) &&
+    !url.username && !url.password &&
+    (url.pathname.startsWith("/anime/") || url.pathname.startsWith("/delivery/anime/"));
+}
+function fenixProxyUrl(workerUrl, target) {
+  const result = new URL(workerUrl);
+  result.pathname = "/fenix/proxy";
+  result.search = "";
+  result.searchParams.set("url", target);
+  return result.toString();
+}
+async function fetchFenix(request, target) {
+  let current = target;
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+    const headers = new Headers({ "Accept": "*/*", "Origin": "https://fenixplay.xyz", "Referer": "https://fenixplay.xyz/" });
+    const ua = request.headers.get("User-Agent");
+    if (ua) headers.set("User-Agent", ua);
+    for (const name of ["Range", "If-Range"]) {
+      const value = request.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    const upstream = await fetch(current.toString(), { method: request.method === "HEAD" ? "HEAD" : "GET", headers, redirect: "manual", cf: { cacheTtl: 0, cacheEverything: false } });
+    if (!REDIRECT_STATUSES.has(upstream.status)) return { upstream, current };
+    const location = upstream.headers.get("Location");
+    if (!location || redirects === MAX_REDIRECTS) throw new Error("FENIX redirect limit reached");
+    const next = new URL(location, current);
+    if (!isFenixMedia(next)) throw new Error("FENIX redirected outside supported media hosts");
+    current = next;
+  }
+  throw new Error("FENIX redirect limit reached");
+}
+function rewriteFenixManifest(text, manifestUrl, workerUrl) {
+  function route(uri) {
+    let absolute;
+    try { absolute = new URL(uri, manifestUrl); } catch { return uri; }
+    return isFenixMedia(absolute) ? fenixProxyUrl(workerUrl, absolute.toString()) : uri;
+  }
+  return String(text).split(/\r?\n/).map((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return line;
+    if (trimmed.charAt(0) === "#") return line.replace(/URI="([^"]+)"/g, (all, uri) => 'URI="' + route(uri) + '"');
+    return route(trimmed);
+  }).join("\n");
+}
+async function handleFenix(request, env, origin, workerUrl) {
+  const url = new URL(request.url);
+  if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse(405, "Only GET and HEAD are supported for FENIX media", origin, env);
+  const rawTarget = url.searchParams.get("url");
+  if (!rawTarget || rawTarget.length > 10000) return jsonResponse(400, "Missing or oversized FENIX url", origin, env);
+  let target;
+  try { target = new URL(rawTarget); } catch { return jsonResponse(400, "Invalid FENIX url", origin, env); }
+  if (!isFenixMedia(target)) return jsonResponse(403, "Only supported FENIX media URLs are allowed", origin, env);
+  try {
+    const result = await fetchFenix(request, target);
+    const upstream = result.upstream;
+    const contentType = upstream.headers.get("Content-Type") || "";
+    const isManifest = /\.m3u8(?:[?#]|$)/i.test(result.current.pathname) || /mpegurl|vnd\.apple\.mpegurl/i.test(contentType);
+    const headers = corsHeaders(origin, env);
+    headers.set("Cache-Control", "no-store");
+    headers.set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified");
+    headers.set("X-Fenix-Proxy", "1");
+    if (isManifest && upstream.ok) {
+      headers.set("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
+      return new Response(rewriteFenixManifest(await upstream.text(), result.current.toString(), workerUrl), { status: upstream.status, headers });
+    }
+    for (const name of ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"]) {
+      const value = upstream.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    return new Response(upstream.body, { status: upstream.status, headers });
+  } catch (error) {
+    return jsonResponse(502, error && error.message ? error.message : "Could not fetch FENIX media", origin, env);
   }
 }
 
@@ -224,6 +407,12 @@ export default {
     const workerUrl = new URL(request.url);
     if (workerUrl.pathname === "/ashdi/resolve" || workerUrl.pathname === "/ashdi/proxy") {
       return handleAshdi(request, env, origin, workerUrl);
+    }
+    if (workerUrl.pathname === "/moon/resolve" || workerUrl.pathname === "/moon/proxy") {
+      return handleMoon(request, env, origin, workerUrl);
+    }
+    if (workerUrl.pathname === "/fenix/proxy") {
+      return handleFenix(request, env, origin, workerUrl);
     }
     if (workerUrl.pathname !== "/proxy") {
       return jsonResponse(404, "Use /proxy?url=...", origin, env);
