@@ -568,7 +568,7 @@ function posterUrl(raw, base) {
         }
         // У HAR маніфести media.fenixplay.xyz дозволяють CORS лише для fenixplay.xyz.
         // Через Worker переписуються також усі вкладені маніфести та сегменти media-vie.
-        if (/^https://(?:media|media-vie).fenixplay.xyz//i.test(url)) return FENIX_PROXY + encodeURIComponent(url);
+        if (/^https:\/\/(?:media|media-vie)\.fenixplay\.xyz\//i.test(url)) return FENIX_PROXY + encodeURIComponent(url);
         return url;
     }
 
