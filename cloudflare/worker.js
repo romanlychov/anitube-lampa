@@ -353,6 +353,66 @@ function rewriteFenixManifest(text, manifestUrl, workerUrl) {
     return route(trimmed);
   }).join("\n");
 }
+function selectFenixMediaPlaylist(text, baseUrl) {
+  const lines = String(text || "").split(/\r?\n/);
+  const variants = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^#EXT-X-STREAM-INF:/i.test(lines[i].trim())) continue;
+    for (let j = i + 1; j < lines.length; j++) {
+      const candidate = lines[j].trim();
+      if (!candidate || candidate.charAt(0) === "#") continue;
+      try { variants.push(new URL(candidate, baseUrl).toString()); } catch {}
+      break;
+    }
+  }
+  // FENIX master playlists list variants from lower to higher quality.
+  return variants.length ? variants[variants.length - 1] : baseUrl;
+}
+
+async function handleFenixMaster(request, env, origin, workerUrl) {
+  const url = new URL(request.url);
+  if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse(405, "Only GET and HEAD are supported for FENIX master", origin, env);
+  const rawVideo = url.searchParams.get("video") || "";
+  const rawAudio = url.searchParams.get("audio") || "";
+  if (!rawVideo || !rawAudio || rawVideo.length + rawAudio.length > 18000) return jsonResponse(400, "Missing or oversized FENIX video/audio URL", origin, env);
+  let video, audio;
+  try { video = new URL(rawVideo); audio = new URL(rawAudio); }
+  catch { return jsonResponse(400, "Invalid FENIX video/audio URL", origin, env); }
+  if (!isFenixMedia(video) || !isFenixMedia(audio) ||
+      !/\/video\//i.test(video.pathname) || !/\/audio\//i.test(audio.pathname)) {
+    return jsonResponse(403, "Only matching FENIX video and audio playlists are allowed", origin, env);
+  }
+  try {
+    const [videoResult, audioResult] = await Promise.all([
+      fetchFenix(request, video),
+      fetchFenix(request, audio)
+    ]);
+    if (!videoResult.upstream.ok) return jsonResponse(videoResult.upstream.status, "FENIX video playlist returned HTTP " + videoResult.upstream.status, origin, env);
+    if (!audioResult.upstream.ok) return jsonResponse(audioResult.upstream.status, "FENIX audio playlist returned HTTP " + audioResult.upstream.status, origin, env);
+    const videoText = await videoResult.upstream.text();
+    const audioText = await audioResult.upstream.text();
+    const videoMedia = selectFenixMediaPlaylist(videoText, videoResult.current.toString());
+    const audioMedia = selectFenixMediaPlaylist(audioText, audioResult.current.toString());
+    const videoProxy = fenixProxyUrl(workerUrl, videoMedia);
+    const audioProxy = fenixProxyUrl(workerUrl, audioMedia);
+    const body = [
+      "#EXTM3U",
+      "#EXT-X-VERSION:7",
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="anitube-audio",NAME="Аудіодоріжка",DEFAULT=YES,AUTOSELECT=YES,URI="' + audioProxy + '"',
+      '#EXT-X-STREAM-INF:BANDWIDTH=6000000,AUDIO="anitube-audio"',
+      videoProxy,
+      ""
+    ].join("\n");
+    const headers = corsHeaders(origin, env);
+    headers.set("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
+    headers.set("Cache-Control", "no-store");
+    headers.set("X-Fenix-Proxy", "1");
+    return new Response(body, { status: 200, headers });
+  } catch (error) {
+    return jsonResponse(502, error && error.message ? error.message : "Could not combine FENIX audio/video playlists", origin, env);
+  }
+}
+
 async function handleFenix(request, env, origin, workerUrl) {
   const url = new URL(request.url);
   if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse(405, "Only GET and HEAD are supported for FENIX media", origin, env);
@@ -420,6 +480,9 @@ export default {
     }
     if (workerUrl.pathname === "/fenix/proxy") {
       return handleFenix(request, env, origin, workerUrl);
+    }
+    if (workerUrl.pathname === "/fenix/master") {
+      return handleFenixMaster(request, env, origin, workerUrl);
     }
     if (workerUrl.pathname !== "/proxy") {
       return jsonResponse(404, "Use /proxy?url=...", origin, env);
