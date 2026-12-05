@@ -560,6 +560,7 @@ function posterUrl(raw, base) {
     function fenixWithToken(url, token) {
         url = normalizeFenixMediaUrl(url);
         if (!url) return '';
+        if (!/^https?:\/\//i.test(url)) url = absolute(url, 'https://media.fenixplay.xyz/');
         if (token && !/[?&]token=/.test(url)) {
             var hash = '', hashAt = url.indexOf('#');
             if (hashAt > -1) { hash = url.slice(hashAt); url = url.slice(0, hashAt); }
