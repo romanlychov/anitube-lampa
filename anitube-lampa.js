@@ -574,7 +574,7 @@ function posterUrl(raw, base) {
         url = fenixSignedUrl(url, token);
         if (!url) return '';
         // У HAR маніфести media.fenixplay.xyz дозволяють CORS лише для fenixplay.xyz.
-        if (/^https:\/\/(?:media|media-vie)\.fenixplay\.xyz\//i.test(url)) return FENIX_PROXY + encodeURIComponent(url);
+        if (/^https:\/\/(?:media|media-vie|media-a1)\.fenixplay\.xyz\//i.test(url)) return FENIX_PROXY + encodeURIComponent(url);
         return url;
     }
 
