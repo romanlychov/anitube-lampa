@@ -62,16 +62,23 @@ function ashdiHeaders(request, pageRequest, mediaReferer) {
     "Accept": pageRequest ? "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" : "*/*"
   });
   if (pageRequest) {
+    headers.set("Accept-Language", "uk,ru-RU;q=0.9,ru;q=0.8,en-US;q=0.7,en;q=0.6");
     headers.set("Referer", "https://anitube.in.ua/");
     headers.set("Sec-Fetch-Dest", "iframe");
     headers.set("Sec-Fetch-Mode", "navigate");
     headers.set("Sec-Fetch-Site", "cross-site");
+    headers.set("Sec-Fetch-Storage-Access", "active");
+    headers.set("Sec-Fetch-User", "?1");
+    headers.set("Upgrade-Insecure-Requests", "1");
+    headers.set("sec-ch-ua", '"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"');
+    headers.set("sec-ch-ua-mobile", "?0");
+    headers.set("sec-ch-ua-platform", '"Windows"');
   } else {
     headers.set("Origin", "https://ashdi.vip");
     headers.set("Referer", mediaReferer || "https://ashdi.vip/");
   }
-  const ua = request.headers.get("User-Agent");
-  if (ua) headers.set("User-Agent", ua);
+  const ua = request.headers.get("User-Agent") || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+  headers.set("User-Agent", ua);
   for (const name of ["Range", "If-Range"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
@@ -243,14 +250,22 @@ async function handleMoon(request, env, origin, workerUrl) {
     try {
       const upstream = await fetch(target.toString(), {
         headers: {
-          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-          "Referer": "https://anitube.in.ua/", "Sec-Fetch-Dest": "iframe",
-          "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "cross-site",
-          "User-Agent": request.headers.get("User-Agent") || "Mozilla/5.0"
+          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+          "Accept-Language": "uk,ru-RU;q=0.9,ru;q=0.8,en-US;q=0.7,en;q=0.6",
+          "Referer": "https://anitube.in.ua/",
+          "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Mode": "navigate",
+          "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Storage-Access": "active",
+          "Sec-Fetch-User": "?1", "Upgrade-Insecure-Requests": "1",
+          "sec-ch-ua": '"Chromium";v="158", "Not.A/Brand";v="24", "Google Chrome";v="158"',
+          "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Windows"',
+          "User-Agent": request.headers.get("User-Agent") || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
         },
         redirect: "follow", cf: { cacheTtl: 0, cacheEverything: false }
       });
-      if (!upstream.ok) return jsonResponse(upstream.status, "MOON iframe returned HTTP " + upstream.status, origin, env);
+      if (!upstream.ok) {
+        const details = (await upstream.text()).replace(/\s+/g, " ").slice(0, 320);
+        return jsonResponse(upstream.status, "MOON iframe returned HTTP " + upstream.status + (details ? ": " + details : ""), origin, env);
+      }
       const html = (await upstream.text()).replace(/\\\//g, "/").replace(/&amp;/g, "&").replace(/\\u0026/gi, "&");
       const matches = html.match(/https?:\/\/s\.moonanime\.net\/content\/stream\/[^"'\\\s<>]+?\.m3u8(?:\?[^"'\\\s<>]*)?/gi) || [];
       const urls = [];
@@ -470,6 +485,123 @@ async function handleMp4Upload(request, env, origin) {
   }
 }
 
+
+const FENIX_PAGE_HOSTS = new Set(["fenixplay.xyz", "www.fenixplay.xyz"]);
+function isFenixPage(url) {
+  return url.protocol === "https:" && FENIX_PAGE_HOSTS.has(url.hostname.toLowerCase()) &&
+    !url.username && !url.password && /^\/vod\/[A-Za-z0-9._%-]+\/?$/i.test(url.pathname);
+}
+function decodeFenixJwt(token) {
+  try {
+    const part = String(token || "").split(".")[1];
+    if (!part) return null;
+    let value = part.replace(/-/g, "+").replace(/_/g, "/");
+    while (value.length % 4) value += "=";
+    const binary = atob(value);
+    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch { return null; }
+}
+function extractFenixJson(html, marker) {
+  const at = String(html || "").indexOf(marker);
+  if (at < 0) return null;
+  const start = html.indexOf("{", at);
+  if (start < 0) return null;
+  let depth = 0, inString = false, escaped = false;
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}" && --depth === 0) {
+      try { return JSON.parse(html.slice(start, i + 1)); } catch { return null; }
+    }
+  }
+  return null;
+}
+async function handleFenixResolve(request, env, origin) {
+  const url = new URL(request.url);
+  if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse(405, "Only GET and HEAD are supported for FENIX resolve", origin, env);
+  const rawTarget = url.searchParams.get("url") || "";
+  if (!rawTarget || rawTarget.length > 10000) return jsonResponse(400, "Missing or oversized FENIX page URL", origin, env);
+  let target;
+  try { target = new URL(rawTarget); } catch { return jsonResponse(400, "Invalid FENIX page URL", origin, env); }
+  if (!isFenixPage(target)) return jsonResponse(403, "Only FENIX /vod/ pages are allowed", origin, env);
+  try {
+    const ua = request.headers.get("User-Agent") || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+    const page = await fetch(target.toString(), {
+      headers: {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "uk,ru-RU;q=0.9,ru;q=0.8,en-US;q=0.7,en;q=0.6",
+        "Referer": "https://anitube.in.ua/",
+        "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "cross-site",
+        "Sec-Fetch-Storage-Access": "active", "Sec-Fetch-User": "?1",
+        "Upgrade-Insecure-Requests": "1", "User-Agent": ua
+      },
+      redirect: "follow", cf: { cacheTtl: 0, cacheEverything: false }
+    });
+    if (!page.ok) {
+      const details = (await page.text()).replace(/\s+/g, " ").slice(0, 260);
+      return jsonResponse(page.status, "FENIX page returned HTTP " + page.status + (details ? ": " + details : ""), origin, env);
+    }
+    const html = (await page.text()).replace(/\\\//g, "/").replace(/&amp;/g, "&").replace(/\\u0026/gi, "&");
+    const pathToken = target.pathname.split("/").filter(Boolean).pop() || "";
+    const meta = decodeFenixJwt(pathToken);
+    if (!meta || !meta.s || !meta.e) return jsonResponse(502, "FENIX page URL does not contain a readable series token", origin, env);
+
+    let playback = "", mediaToken = "";
+    const jwtList = html.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g) || [];
+    for (const jwt of jwtList) {
+      const payload = decodeFenixJwt(jwt);
+      if (!payload) continue;
+      if (payload.iss === "fenix-playback" && payload.k === "index" && !playback) playback = jwt;
+      else if (payload.role === "media" && !mediaToken) mediaToken = jwt;
+    }
+
+    const embeddedPlaylist = extractFenixJson(html, "window.FENIX_PLAYLIST");
+    const embeddedAccess = extractFenixJson(html, "window.FENIX_MEDIA_ACCESS");
+    const embeddedList = embeddedPlaylist && (embeddedPlaylist.episodes || []).concat(embeddedPlaylist.mini_episodes || []);
+    if (embeddedList && embeddedList.length && embeddedAccess && embeddedAccess.token) {
+      const selected = embeddedList.find((item) =>
+        Number(item.number || item.episode_number || item.episode) === Number(meta.e)) || embeddedList[0];
+      return jsonResponse(200, JSON.stringify({ episode: selected, token: embeddedAccess.token, source: selected, resolver: "fenix-worker-v1" }), origin, env);
+    }
+    if (!playback) return jsonResponse(502, "FENIX page did not expose the X-Fenix-Playback token", origin, env);
+
+    const apiUrl = "https://fenixplay.xyz/api/playback/" + encodeURIComponent(meta.s) +
+      "/episodes/" + encodeURIComponent(meta.v || "tv") + "/" + encodeURIComponent(meta.e);
+    const api = await fetch(apiUrl, {
+      headers: {
+        "Accept": "application/json, text/plain, */*",
+        "Origin": "https://fenixplay.xyz",
+        "Referer": target.toString(),
+        "X-Fenix-Playback": playback,
+        "User-Agent": ua
+      },
+      redirect: "follow", cf: { cacheTtl: 0, cacheEverything: false }
+    });
+    if (!api.ok) {
+      const details = (await api.text()).replace(/\s+/g, " ").slice(0, 260);
+      return jsonResponse(api.status, "FENIX playback API returned HTTP " + api.status + (details ? ": " + details : ""), origin, env);
+    }
+    let json;
+    try { json = await api.json(); } catch { return jsonResponse(502, "FENIX playback API did not return JSON", origin, env); }
+    const episode = json && (json.episode || (json.data && json.data.episode) || json.data || json);
+    if (!episode || typeof episode !== "object") return jsonResponse(502, "FENIX API response has no episode object", origin, env);
+    const token = mediaToken || json.token || json.media_token ||
+      (json.media_access && json.media_access.token) ||
+      (json.data && (json.data.token || json.data.media_token)) || "";
+    return jsonResponse(200, JSON.stringify({ episode, token, source: json, resolver: "fenix-worker-v1" }), origin, env);
+  } catch (error) {
+    return jsonResponse(502, error && error.message ? error.message : "Could not resolve FENIX playback", origin, env);
+  }
+}
+
 async function handleFenix(request, env, origin, workerUrl) {
   const url = new URL(request.url);
   if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse(405, "Only GET and HEAD are supported for FENIX media", origin, env);
@@ -534,6 +666,9 @@ export default {
     }
     if (workerUrl.pathname === "/moon/resolve" || workerUrl.pathname === "/moon/proxy") {
       return handleMoon(request, env, origin, workerUrl);
+    }
+    if (workerUrl.pathname === "/fenix/resolve") {
+      return handleFenixResolve(request, env, origin);
     }
     if (workerUrl.pathname === "/fenix/proxy") {
       return handleFenix(request, env, origin, workerUrl);
