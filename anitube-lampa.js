@@ -8,6 +8,7 @@
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
     var MOON_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/moon/resolve?url=';
     var FENIX_PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/fenix/proxy?url=';
+    var FENIX_MASTER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/fenix/master?video=';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
@@ -557,7 +558,7 @@ function posterUrl(raw, base) {
         return String(url || '');
     }
 
-    function fenixWithToken(url, token) {
+    function fenixSignedUrl(url, token) {
         url = normalizeFenixMediaUrl(url);
         if (!url) return '';
         if (!/^https?:\/\//i.test(url)) url = absolute(url, 'https://media.fenixplay.xyz/');
@@ -566,8 +567,13 @@ function posterUrl(raw, base) {
             if (hashAt > -1) { hash = url.slice(hashAt); url = url.slice(0, hashAt); }
             url = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(token) + hash;
         }
+        return url;
+    }
+
+    function fenixWithToken(url, token) {
+        url = fenixSignedUrl(url, token);
+        if (!url) return '';
         // У HAR маніфести media.fenixplay.xyz дозволяють CORS лише для fenixplay.xyz.
-        // Через Worker переписуються також усі вкладені маніфести та сегменти media-vie.
         if (/^https:\/\/(?:media|media-vie)\.fenixplay\.xyz\//i.test(url)) return FENIX_PROXY + encodeURIComponent(url);
         return url;
     }
@@ -575,17 +581,31 @@ function posterUrl(raw, base) {
     function normalizeFenixEpisode(episode, source, token) {
         episode = episode && typeof episode === 'object' ? episode : {};
         source = source && typeof source === 'object' ? source : episode;
-        var tracks = Array.isArray(episode.tracks) ? episode.tracks.slice() : [];
-        var subtitles = Array.isArray(episode.subtitles) ? episode.subtitles.slice() : [];
+        var tracks = [];
+        var audioTracks = [];
+        var subtitles = [];
         var seenTracks = {};
+        var seenAudio = {};
         var seenSubs = {};
 
-        function addTrack(url, item, key) {
+        function addTrack(url, item, key, keyHint) {
             url = String(url || '');
             if (!/^https?:\/\//i.test(url)) url = absolute(url, 'https://media.fenixplay.xyz/');
-            if (!/\.m3u8(?:[?#]|$)/i.test(url) || /\/audio\//i.test(url) || seenTracks[url]) return;
-            seenTracks[url] = true;
+            if (!/\.m3u8(?:[?#]|$)/i.test(url)) return;
             item = item && typeof item === 'object' ? item : {};
+            var audio = /\/audio\//i.test(url) || /audio/i.test(String(keyHint || '') + ' ' + key + ' ' + (item.track_type || '') + ' ' + (item.type || '') + ' ' + (item.kind || ''));
+            if (audio) {
+                if (seenAudio[url]) return;
+                seenAudio[url] = true;
+                audioTracks.push({
+                    url: url,
+                    label: item.label || item.name || item.title || item.language || 'Аудіодоріжка',
+                    language: item.language || item.lang || ''
+                });
+                return;
+            }
+            if (seenTracks[url]) return;
+            seenTracks[url] = true;
             tracks.push({
                 hls_url: url,
                 label: item.label || item.name || item.title || item.language || (key ? String(key) : 'Відеопотік'),
@@ -613,29 +633,31 @@ function posterUrl(raw, base) {
                 return;
             }
             if (typeof value !== 'object') return;
-            var keys = Object.keys(value);
-            keys.forEach(function (key) {
+            Object.keys(value).forEach(function (key) {
                 var item = value[key];
                 if (typeof item === 'string') {
                     if (/\.(?:vtt|srt|ass)(?:[?#]|$)/i.test(item)) addSubtitle(item, value);
                     else if (/\.m3u8(?:[?#]|$)/i.test(item) &&
-                        /(?:hls|playlist|master|video|cast|stream|url|src|file)/i.test(key + ' ' + keyHint)) addTrack(item, value, key);
+                        /(?:hls|playlist|master|video|audio|cast|stream|url|src|file)/i.test(key + ' ' + keyHint)) {
+                        addTrack(item, value, key, keyHint);
+                    }
                 } else if (item && typeof item === 'object') {
                     walk(item, depth + 1, key);
                 }
             });
         }
         walk(source, 0, '');
-        // Уникаємо повторів, якщо API вже повернув tracks/subtitles у звичайному форматі.
         tracks = tracks.filter(function (track, index, all) {
-            var url = track && (track.hls_url || track.cast_avc_url);
-            if (!url) return false;
-            return all.findIndex(function (other) { return other && (other.hls_url || other.cast_avc_url) === url; }) === index;
+            return all.findIndex(function (other) { return other && other.hls_url === track.hls_url; }) === index;
+        });
+        audioTracks = audioTracks.filter(function (track, index, all) {
+            return all.findIndex(function (other) { return other && other.url === track.url; }) === index;
         });
         subtitles = subtitles.filter(function (sub, index, all) {
-            return sub && sub.url && all.findIndex(function (other) { return other && other.url === sub.url; }) === index;
+            return all.findIndex(function (other) { return other && other.url === sub.url; }) === index;
         });
         episode.tracks = tracks;
+        episode.audio_tracks = audioTracks;
         episode.subtitles = subtitles;
         if (!episode.hls_master_url && tracks.length) episode.hls_master_url = tracks[0].hls_url;
         return { episode: episode, token: token || '' };
@@ -1245,6 +1267,7 @@ function posterUrl(raw, base) {
                 var tracks = (episode.tracks || []).filter(function (track) {
                     return track && track.track_type !== 'sub' && (track.hls_url || track.cast_avc_url);
                 });
+                var audioTracks = episode.audio_tracks || [];
                 var subtitles = (episode.subtitles || []).filter(function (sub) {
                     return sub && sub.url;
                 }).map(function (sub) {
@@ -1255,12 +1278,23 @@ function posterUrl(raw, base) {
                     };
                 });
 
-                function playTrack(track) {
+                function startVideo(track, audioTrack) {
                     var codec = Lampa.Storage.get('anitube_codec', 'avc');
-                    var streamUrl = '';
-                    if (track) streamUrl = (codec === 'avc' && track.cast_avc_url) ? track.cast_avc_url : (track.hls_url || track.cast_avc_url || '');
-                    if (!streamUrl) streamUrl = (codec === 'avc' && episode.cast_avc_url) ? episode.cast_avc_url : (episode.hls_master_url || '');
-                    streamUrl = fenixWithToken(streamUrl, token);
+                    var videoUrl = '';
+                    if (track) videoUrl = (codec === 'avc' && track.cast_avc_url) ? track.cast_avc_url : (track.hls_url || track.cast_avc_url || '');
+                    if (!videoUrl) videoUrl = (codec === 'avc' && episode.cast_avc_url) ? episode.cast_avc_url : (episode.hls_master_url || '');
+                    if (!videoUrl) {
+                        showNotice('Fenix API не повернув відеоплейлист HLS.');
+                        return;
+                    }
+                    var streamUrl;
+                    if (audioTrack && audioTrack.url) {
+                        var signedVideo = fenixSignedUrl(videoUrl, token);
+                        var signedAudio = fenixSignedUrl(audioTrack.url, token);
+                        streamUrl = FENIX_MASTER + encodeURIComponent(signedVideo) + '&audio=' + encodeURIComponent(signedAudio);
+                    } else {
+                        streamUrl = fenixWithToken(videoUrl, token);
+                    }
                     if (!streamUrl) {
                         showNotice('Fenix не повернув адресу HLS-потоку.');
                         return;
@@ -1278,10 +1312,35 @@ function posterUrl(raw, base) {
                     }
                 }
 
+                function playTrack(track) {
+                    if (audioTracks.length > 1) {
+                        var audioItems = audioTracks.map(function (audio, index) {
+                            return {
+                                title: (audio.label || ('Аудіодоріжка ' + (index + 1))) +
+                                    (audio.language ? ' · ' + audio.language : ''),
+                                index: index,
+                                selected: /^(uk|ua|ukr)$/i.test(audio.language || '') ||
+                                    /укр|ukr|україн/i.test(audio.label || '')
+                            };
+                        });
+                        Lampa.Select.show({
+                            title: 'Оберіть аудіодоріжку',
+                            items: audioItems,
+                            onSelect: function (choice) {
+                                Lampa.Controller.toggle('content');
+                                startVideo(track, audioTracks[choice.index]);
+                            },
+                            onBack: function () { Lampa.Controller.toggle('content'); }
+                        });
+                    } else {
+                        startVideo(track, audioTracks[0]);
+                    }
+                }
+
                 if (tracks.length > 1) {
                     var items = tracks.map(function (track, index) {
                         return {
-                            title: (track.label || ('Доріжка ' + (index + 1))) +
+                            title: (track.label || ('Відеоваріант ' + (index + 1))) +
                                 (track.language ? ' · ' + track.language : ''),
                             index: index,
                             selected: /^(uk|ua|ukr)$/i.test(track.language || '') ||
@@ -1289,7 +1348,7 @@ function posterUrl(raw, base) {
                         };
                     });
                     Lampa.Select.show({
-                        title: 'Оберіть озвучення',
+                        title: 'Оберіть відеоваріант',
                         items: items,
                         onSelect: function (choice) {
                             Lampa.Controller.toggle('content');
