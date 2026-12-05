@@ -58,7 +58,7 @@ function parsePage(html,url){
 }
 function unwrapPlaylist(value,depth){
  if(depth>4||value===null||value===undefined)return '';
- if(typeof value==='string'){var t=value.replace(/^\\uFEFF/,'').trim();if(!t)return '';if(t.charAt(0)==='{'||t.charAt(0)==='['){try{return unwrapPlaylist(JSON.parse(t),depth+1);}catch(e){}}return /<li[\\s>]|data-file|playlists-player/i.test(t)?t:'';}
+ if(typeof value==='string'){var t=value.replace(/^\uFEFF/,'').trim();if(!t)return '';if(t.charAt(0)==='{'||t.charAt(0)==='['){try{return unwrapPlaylist(JSON.parse(t),depth+1);}catch(e){}}return /<li[\s>]|data-file|playlists-player/i.test(t)?t:'';}
  if(typeof value!=='object'||value.success===false)return '';
  var keys=['response','responseText','data','body','text','result'];
  for(var i=0;i<keys.length;i++){if(value[keys[i]]!==undefined){var found=unwrapPlaylist(value[keys[i]],depth+1);if(found)return found;}}
