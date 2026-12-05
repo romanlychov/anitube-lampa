@@ -1173,7 +1173,7 @@ function posterUrl(raw, base) {
 
                 if (host === 'ashdi.vip' || /\.ashdi\.vip$/.test(host)) {
                     // Спершу пробуємо отримати HLS через Worker і запустити його у штатному плеєрі Lampa.
-                    // Iframe залишаємо лише як запасний варіант, якщо серверний резолвер недоступний.
+                    // У разі помилки показуємо діагностику; iframe не відкриваємо.
                     playerStatus.text('Отримання відеопотоку ASHDI для «' + label + '»…');
                     resolveAshdiVod(episode.url, net, function (result) {
                         if (!alive) return;
