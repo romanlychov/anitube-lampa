@@ -307,7 +307,7 @@ async function handleMoon(request, env, origin, workerUrl) {
 }
 
 /* FENIX media proxy: keeps signed media-vie delivery URLs and rewrites nested HLS resources. */
-const FENIX_MEDIA_HOSTS = new Set(["media.fenixplay.xyz", "media-vie.fenixplay.xyz"]);
+const FENIX_MEDIA_HOSTS = new Set(["media.fenixplay.xyz", "media-vie.fenixplay.xyz", "media-a1.fenixplay.xyz"]);
 function isFenixMedia(url) {
   return url.protocol === "https:" && FENIX_MEDIA_HOSTS.has(url.hostname.toLowerCase()) &&
     !url.username && !url.password &&
