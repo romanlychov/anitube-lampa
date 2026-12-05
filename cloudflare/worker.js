@@ -201,7 +201,7 @@ function moonProxyUrl(workerUrl, target) {
 async function fetchMoon(request, target) {
   let current = target;
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
-    const headers = new Headers({ "Accept": "*/*", "Origin": "https://moonanime.net", "Referer": "https://moonanime.net/iframe/" });
+    const headers = new Headers({ "Accept": "*/*", "Origin": "https://moonanime.net" });
     const ua = request.headers.get("User-Agent");
     if (ua) headers.set("User-Agent", ua);
     for (const name of ["Range", "If-Range"]) {
