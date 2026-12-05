@@ -9,6 +9,7 @@
     var MOON_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/moon/resolve?url=';
     var FENIX_PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/fenix/proxy?url=';
     var FENIX_MASTER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/fenix/master?video=';
+    var MP4UPLOAD_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/mp4upload/resolve?url=';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
@@ -772,6 +773,24 @@ function posterUrl(raw, base) {
         }, { 'Accept': 'application/json' });
     }
 
+    function resolveMp4UploadVod(vodUrl, network, success, failure) {
+        requestText(network, MP4UPLOAD_RESOLVER + encodeURIComponent(vodUrl), function (raw) {
+            var result;
+            try { result = JSON.parse(raw); } catch (e) {
+                failure('Серверний резолвер MP4Upload повернув некоректну відповідь.');
+                return;
+            }
+            if (!result || !result.streamUrl) {
+                failure(result && result.error ? result.error : 'MP4Upload не повернув пряме посилання на відео.');
+                return;
+            }
+            success({ streamUrl: result.streamUrl, poster: result.poster || '' });
+        }, function (message, xhr) {
+            var status = xhr && xhr.status ? ' (HTTP ' + xhr.status + ')' : '';
+            failure('Не вдалося звернутися до серверного резолвера MP4Upload: ' + message + status);
+        }, { 'Accept': 'application/json' });
+    }
+
     function showNotice(message) {
         if (Lampa.Noty && Lampa.Noty.show) Lampa.Noty.show(message, { time: 5000 });
     }
@@ -1227,6 +1246,19 @@ function posterUrl(raw, base) {
                         if (!alive) return;
                         playerStatus.text('Не вдалося отримати прямий потік MOON: ' + message);
                         showNotice('MOON: ' + message + '. Iframe не відкриваємо, оскільки він не забезпечує потрібне відтворення.');
+                    });
+                    return;
+                }
+
+                if (host === 'mp4upload.com' || /\.mp4upload\.com$/.test(host)) {
+                    playerStatus.text('Отримання прямого відео MP4Upload для «' + label + '»…');
+                    resolveMp4UploadVod(episode.url, net, function (result) {
+                        if (!alive) return;
+                        playDirect(result.streamUrl, label, result.poster);
+                    }, function (message) {
+                        if (!alive) return;
+                        playerStatus.text('Не вдалося отримати прямий потік MP4Upload: ' + message);
+                        showNotice('MP4Upload: ' + message);
                     });
                     return;
                 }
