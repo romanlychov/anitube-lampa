@@ -22,7 +22,7 @@ function request(net,url,ok,bad,method,body,referer){
   bad(message+(xhr&&xhr.status?' (HTTP '+xhr.status+')':''));
  },body||null,{type:method||'GET',dataType:'text',timeout:25000,headers:headers});
 }
-function norm(v){return String(v||'').toLowerCase().replace(/ё/g,'е').replace(/і/g,'и').replace(/ї/g,'и').replace(/ґ/g,'г').replace(/[^\p{L}\p{N}]+/gu,' ').replace(/\s+/g,' ').trim();}
+function norm(v){return String(v||'').toLowerCase().replace(/ё/g,'е').replace(/і/g,'и').replace(/ї/g,'и').replace(/ґ/g,'г').replace(/[^a-zа-яіїєґ0-9]+/g,' ').replace(/\s+/g,' ').trim();}
 function clean(v){return String(v||'').replace(/\s+/g,' ').replace(/\s+(?:Рік виходу аніме:|Рік випуску аніме:|Серій:|Жанр:|Категорія:|Переклад:|Ролі озвучували:|Опис:)[\s\S]*$/i,'').replace(/\s*(?:українською онлайн|дивитися онлайн).*$/i,'').trim();}
 function poster(v,base){var u=abs(v,base);return u&&allowed(u)&&/\/uploads\//i.test(u)&&/\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(u)?u:'';}
 function posterIn(scope,base){
@@ -56,7 +56,16 @@ function parsePage(html,url){
  var h=d.querySelector('h1'),id=url.match(/\/(\d+)-[^/]+\.html/i),hash=html.match(/(?:dle_login_hash|user_hash)\s*[:=]\s*['"]([^'"]+)['"]/i);
  return {title:clean(meta('og:title')||meta('twitter:title')||(h&&h.textContent)||''),poster:poster(meta('og:image')||meta('twitter:image'),url)||posterIn(d,url),description:meta('og:description')||meta('description'),id:id?id[1]:'',hash:hash?hash[1]:''};
 }
+function unwrapPlaylist(value,depth){
+ if(depth>4||value===null||value===undefined)return '';
+ if(typeof value==='string'){var t=value.replace(/^\\uFEFF/,'').trim();if(!t)return '';if(t.charAt(0)==='{'||t.charAt(0)==='['){try{return unwrapPlaylist(JSON.parse(t),depth+1);}catch(e){}}return /<li[\\s>]|data-file|playlists-player/i.test(t)?t:'';}
+ if(typeof value!=='object'||value.success===false)return '';
+ var keys=['response','responseText','data','body','text','result'];
+ for(var i=0;i<keys.length;i++){if(value[keys[i]]!==undefined){var found=unwrapPlaylist(value[keys[i]],depth+1);if(found)return found;}}
+ return '';
+}
 function parsePlaylist(raw){
+ raw=unwrapPlaylist(raw,0);
  var d=document.createElement('div');d.innerHTML=raw||'';var labels={},nodes=d.querySelectorAll('li[data-id]'),out=[];
  for(var i=0;i<nodes.length;i++){var id=nodes[i].getAttribute('data-id');if(id&&!nodes[i].hasAttribute('data-file'))labels[id]=(nodes[i].textContent||'').replace(/\s+/g,' ').trim();}
  var entries=d.querySelectorAll('li[data-file]');
