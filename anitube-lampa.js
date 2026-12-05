@@ -2,11 +2,12 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.31';
+    var VERSION = '0.3.32';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
     var MOON_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/moon/resolve?url=';
+    var FENIX_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/fenix/resolve?url=';
     var FENIX_PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/fenix/proxy?url=';
     var FENIX_MASTER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/fenix/master?video=';
     var MP4UPLOAD_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/mp4upload/resolve?url=';
@@ -665,68 +666,31 @@ function posterUrl(raw, base) {
     }
 
     function resolveFenixVod(vodUrl, network, success, failure) {
-        var meta = decodeJwtPayload(vodUrl);
-        if (!meta || !meta.s || !meta.e) {
-            failure('Не вдалося прочитати ідентифікатор серії з Fenix URL');
-            return;
-        }
-
-        requestText(network, vodUrl, function (html) {
-            var playlist = extractJsonAssignment(html, 'window.FENIX_PLAYLIST');
-            var access = extractJsonAssignment(html, 'window.FENIX_MEDIA_ACCESS');
-            var mediaToken = access && access.token;
-            var list = playlist && (playlist.episodes || []).concat(playlist.mini_episodes || []);
-            if (list && list.length && mediaToken) {
-                var episode = null;
-                for (var i = 0; i < list.length; i++) {
-                    if (Number(list[i].number || list[i].episode_number || list[i].episode) === Number(meta.e)) {
-                        episode = list[i]; break;
-                    }
-                }
-                success(normalizeFenixEpisode(episode || list[0], episode || list[0], mediaToken));
+        // FENIX сторінка та playback API читаються серверним Worker, а не браузером Lampa.
+        requestText(network, FENIX_RESOLVER + encodeURIComponent(vodUrl), function (raw) {
+            var result;
+            try { result = JSON.parse(raw); } catch (e) {
+                failure('Серверний резолвер FENIX повернув некоректну відповідь.');
                 return;
             }
-
-            var jwtList = html.match(/eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+/g) || [];
-            var playback = '', media = '';
-            jwtList.forEach(function (jwt) {
-                var payload = decodeBase64UrlJson(jwt.split('.')[1]);
-                if (!payload) return;
-                if (payload.iss === 'fenix-playback' && payload.k === 'index' && !playback) playback = jwt;
-                else if (payload.role === 'media' && !media) media = jwt;
-            });
-
-            var api = FENIX + 'api/playback/' + encodeURIComponent(meta.s) +
-                '/episodes/' + encodeURIComponent(meta.v || 'tv') + '/' + encodeURIComponent(meta.e);
-            if (!playback) {
-                failure('На сторінці Fenix немає токена доступу до playback API');
+            if (!result || !result.episode) {
+                failure(result && result.error ? result.error : 'Серверний резолвер FENIX не повернув дані серії.');
                 return;
             }
-            requestText(network, api, function (raw) {
-                var json;
-                try { json = JSON.parse(raw); } catch (e) { failure('Fenix API повернув не JSON'); return; }
-                var episode = json && (json.episode || (json.data && json.data.episode) || json.data || json);
-                if (!episode || typeof episode !== 'object') { failure('У відповіді Fenix API немає об’єкта серії'); return; }
-                var token = media || json.token || json.media_token ||
-                    (json.media_access && json.media_access.token) ||
-                    (json.data && (json.data.token || json.data.media_token)) || '';
-                var normalized = normalizeFenixEpisode(episode, json, token);
-                if (!normalized.episode.tracks.length && !normalized.episode.hls_master_url) {
-                    var apiKeys = Object.keys(json || {}).join(', ');
-                    var episodeKeys = Object.keys(episode || {}).join(', ');
-                    failure('Fenix API відповів, але не знайдено відео HLS. Поля відповіді: ' + apiKeys +
-                        '; поля серії: ' + episodeKeys + '. Потрібно уточнити структуру потоку.');
-                    return;
-                }
-                success(normalized);
-            }, function (message) {
-                failure('Не вдалося звернутися до Fenix API: ' + message +
-                    '. Імовірна причина — CORS або перевірка Referer/X-Fenix-Playback.');
-            }, { 'Accept': 'application/json', 'X-Fenix-Playback': playback });
-        }, function (message) {
-            failure('Не вдалося прочитати сторінку Fenix: ' + message +
-                '. Якщо це CORS, потрібен серверний резолвер.');
-        });
+            var normalized = normalizeFenixEpisode(result.episode, result.source || result.episode, result.token || '');
+            if (!normalized.episode.tracks.length && !normalized.episode.hls_master_url) {
+                failure('FENIX API відповів, але в серії немає відеоплейлиста HLS. Поля серії: ' +
+                    Object.keys(result.episode || {}).join(', ') + '.');
+                return;
+            }
+            success(normalized);
+        }, function (message, xhr) {
+            var status = xhr && xhr.status ? ' (HTTP ' + xhr.status + ')' : '';
+            var body = '';
+            try { body = xhr && xhr.responseText ? String(xhr.responseText).replace(/\s+/g, ' ').slice(0, 260) : ''; } catch (e) {}
+            failure('Не вдалося отримати дані FENIX через серверний резолвер: ' + message + status +
+                (body ? ': ' + body : ''));
+        }, { 'Accept': 'application/json' });
     }
 
     function resolveAshdiVod(vodUrl, network, success, failure) {
@@ -1217,8 +1181,7 @@ function posterUrl(raw, base) {
                     }, function (message) {
                         if (!alive) return;
                         playerStatus.text('Не вдалося отримати прямий потік ASHDI: ' + message);
-                        showNotice('ASHDI: ' + message + '. Відкриваємо сторінку плеєра як резервний варіант.');
-                        openProviderFrame(episode, label, 'ASHDI');
+                        showNotice('ASHDI: ' + message + '. Сторінку iframe не відкриваємо — потрібен прямий потік для штатного програвача Lampa.');
                     });
                     return;
                 }
@@ -1230,9 +1193,8 @@ function posterUrl(raw, base) {
                         playFenix(result, label);
                     }, function (message) {
                         if (!alive) return;
-                        playerStatus.text(message + ' Спробуйте відкрити сторінку FENIX окремим вікном.');
-                        showNotice(message + ' Перевіримо також вбудовану сторінку FENIX.');
-                        openProviderFrame(episode, label, 'FENIX');
+                        playerStatus.text('Не вдалося отримати прямий потік FENIX: ' + message);
+                        showNotice('FENIX: ' + message + '. Сторінку iframe не відкриваємо — потрібен прямий потік для штатного програвача Lampa.');
                     });
                     return;
                 }
