@@ -263,7 +263,7 @@ async function handleMoon(request, env, origin, workerUrl) {
       });
       if (!urls.length) return jsonResponse(502, "MOON iframe did not expose a signed HLS manifest URL", origin, env);
       const subtitles = [];
-      const subPattern = /(?:https?:\/\/s\.moonanime\.net)?\/content\/stream\/[^"'\\\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\\\s<>]*)?/gi;
+      const subPattern = /(?:https?:\/\/s\.moonanime\.net)?\/content\/(?:stream|anime\/share)\/[^"'\\\s<>]+\.(?:vtt|srt|ass)(?:\?[^"'\\\s<>]*)?/gi;
       let match;
       while ((match = subPattern.exec(html))) {
         if (/thumbnails/i.test(match[0])) continue;
