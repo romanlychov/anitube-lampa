@@ -57,7 +57,7 @@ function isAshdiTarget(url, streamOnly) {
       ? ASHDI_HOSTS.has(host) && /^\/vod\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)
       : ASHDI_STREAM_PREFIXES.some((prefix) => url.pathname.startsWith(prefix)));
 }
-function ashdiHeaders(request, pageRequest) {
+function ashdiHeaders(request, pageRequest, mediaReferer) {
   const headers = new Headers({
     "Accept": pageRequest ? "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" : "*/*"
   });
@@ -68,7 +68,7 @@ function ashdiHeaders(request, pageRequest) {
     headers.set("Sec-Fetch-Site", "cross-site");
   } else {
     headers.set("Origin", "https://ashdi.vip");
-    headers.set("Referer", "https://ashdi.vip/");
+    headers.set("Referer", mediaReferer || "https://ashdi.vip/");
   }
   const ua = request.headers.get("User-Agent");
   if (ua) headers.set("User-Agent", ua);
@@ -78,19 +78,20 @@ function ashdiHeaders(request, pageRequest) {
   }
   return headers;
 }
-function ashdiProxyUrl(workerUrl, target) {
+function ashdiProxyUrl(workerUrl, target, mediaReferer) {
   const result = new URL(workerUrl);
   result.pathname = "/ashdi/proxy";
   result.search = "";
   result.searchParams.set("url", target);
+  if (mediaReferer) result.searchParams.set("ref", mediaReferer);
   return result.toString();
 }
-async function fetchAshdi(request, target, pageRequest) {
+async function fetchAshdi(request, target, pageRequest, mediaReferer) {
   let current = target;
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
     const upstream = await fetch(current.toString(), {
       method: request.method === "HEAD" ? "HEAD" : "GET",
-      headers: ashdiHeaders(request, pageRequest),
+      headers: ashdiHeaders(request, pageRequest, mediaReferer),
       redirect: "manual",
       cf: { cacheTtl: 0, cacheEverything: false }
     });
@@ -141,14 +142,20 @@ async function handleAshdi(request, env, origin, workerUrl) {
       const headers = corsHeaders(origin, env);
       headers.set("Content-Type", "application/json; charset=utf-8");
       headers.set("Cache-Control", "no-store");
-      return new Response(JSON.stringify({ streamUrl: ashdiProxyUrl(workerUrl, stream.toString()), poster: posterMatch ? posterMatch[2] : "", resolver: "ashdi-worker-v2" }), { status: 200, headers });
+      return new Response(JSON.stringify({ streamUrl: ashdiProxyUrl(workerUrl, stream.toString(), target.toString()), poster: posterMatch ? posterMatch[2] : "", resolver: "ashdi-worker-v2" }), { status: 200, headers });
     } catch (error) {
       return jsonResponse(502, error && error.message ? error.message : "Could not resolve ASHDI page", origin, env);
     }
   }
   if (url.pathname !== "/ashdi/proxy" || !isAshdiTarget(target, true)) return jsonResponse(403, "Only supported ASHDI media paths are allowed", origin, env);
   try {
-    const result = await fetchAshdi(request, target, false);
+    const rawReferer = url.searchParams.get("ref") || "";
+    let mediaReferer = "";
+    try {
+      const parsedReferer = new URL(rawReferer);
+      if (parsedReferer.protocol === "https:" && parsedReferer.hostname === "ashdi.vip" && /^\/vod\/[A-Za-z0-9_-]+\/?$/.test(parsedReferer.pathname)) mediaReferer = parsedReferer.toString();
+    } catch {}
+    const result = await fetchAshdi(request, target, false, mediaReferer);
     const upstream = result.upstream;
     const contentType = upstream.headers.get("Content-Type") || "";
     const isManifest = /\.m3u8(?:[?#]|$)/i.test(result.current.pathname) || /mpegurl|vnd\.apple\.mpegurl/i.test(contentType);
