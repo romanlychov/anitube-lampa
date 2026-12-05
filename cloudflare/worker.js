@@ -413,6 +413,63 @@ async function handleFenixMaster(request, env, origin, workerUrl) {
   }
 }
 
+const MP4UPLOAD_HOSTS = new Set(["mp4upload.com", "www.mp4upload.com"]);
+function isMp4UploadPage(url) {
+  return url.protocol === "https:" && MP4UPLOAD_HOSTS.has(url.hostname.toLowerCase()) &&
+    !url.username && !url.password && /^\/embed-[a-z0-9]+\.html$/i.test(url.pathname);
+}
+async function handleMp4Upload(request, env, origin) {
+  const url = new URL(request.url);
+  if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse(405, "Only GET and HEAD are supported for MP4Upload", origin, env);
+  const rawTarget = url.searchParams.get("url") || "";
+  if (!rawTarget || rawTarget.length > 4000) return jsonResponse(400, "Missing or oversized MP4Upload url", origin, env);
+  let target;
+  try { target = new URL(rawTarget); } catch { return jsonResponse(400, "Invalid MP4Upload url", origin, env); }
+  if (!isMp4UploadPage(target)) return jsonResponse(403, "Only MP4Upload embed pages are allowed", origin, env);
+  try {
+    let current = target;
+    let upstream;
+    for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+      upstream = await fetch(current.toString(), {
+        headers: {
+          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Referer": "https://anitube.in.ua/",
+          "User-Agent": request.headers.get("User-Agent") || "Mozilla/5.0"
+        },
+        redirect: "manual",
+        cf: { cacheTtl: 0, cacheEverything: false }
+      });
+      if (!REDIRECT_STATUSES.has(upstream.status)) break;
+      const location = upstream.headers.get("Location");
+      if (!location || redirects === MAX_REDIRECTS) throw new Error("MP4Upload redirect limit reached");
+      const next = new URL(location, current);
+      if (!MP4UPLOAD_HOSTS.has(next.hostname.toLowerCase()) || next.protocol !== "https:") {
+        throw new Error("MP4Upload redirected outside its own host");
+      }
+      current = next;
+    }
+    if (!upstream || !upstream.ok) return jsonResponse(upstream ? upstream.status : 502, "MP4Upload embed returned HTTP " + (upstream ? upstream.status : 502), origin, env);
+    const source = (await upstream.text()).replace(/\\\//g, "/").replace(/&amp;/g, "&").replace(/\\u0026/gi, "&");
+    const files = [];
+    const filePattern = /(?:['"]file['"]|\bfile)\s*:\s*(['"])(https?:\/\/[^'"]+)\1/gi;
+    let match;
+    while ((match = filePattern.exec(source))) {
+      const candidate = match[2].trim();
+      if (/^https:\/\//i.test(candidate) && !files.includes(candidate)) files.push(candidate);
+    }
+    if (!files.length) return jsonResponse(502, "MP4Upload page did not expose a direct file URL", origin, env);
+    // У modes[] MP4Upload зазвичай перший file — download, наступний — HTML5 player.
+    const streamUrl = files.length > 1 ? files[1] : files[0];
+    const posterMatch = source.match(/(?:['"]image['"]|\bposter)\s*:\s*(['"])(https?:\/\/[^'"]+)\1/i);
+    const headers = corsHeaders(origin, env);
+    headers.set("Content-Type", "application/json; charset=utf-8");
+    headers.set("Cache-Control", "no-store");
+    return new Response(JSON.stringify({ streamUrl, poster: posterMatch ? posterMatch[2] : "", resolver: "mp4upload-worker-v1", candidates: files.length }), { status: 200, headers });
+  } catch (error) {
+    return jsonResponse(502, error && error.message ? error.message : "Could not resolve MP4Upload embed", origin, env);
+  }
+}
+
 async function handleFenix(request, env, origin, workerUrl) {
   const url = new URL(request.url);
   if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse(405, "Only GET and HEAD are supported for FENIX media", origin, env);
@@ -483,6 +540,9 @@ export default {
     }
     if (workerUrl.pathname === "/fenix/master") {
       return handleFenixMaster(request, env, origin, workerUrl);
+    }
+    if (workerUrl.pathname === "/mp4upload/resolve") {
+      return handleMp4Upload(request, env, origin);
     }
     if (workerUrl.pathname !== "/proxy") {
       return jsonResponse(404, "Use /proxy?url=...", origin, env);
