@@ -2,10 +2,12 @@
     'use strict';
 
     var ID = 'anitube_lampa_plugin';
-    var VERSION = '0.3.30';
+    var VERSION = '0.3.31';
     var BASE = 'https://anitube.in.ua/';
     var PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/proxy?url=';
     var ASHDI_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/ashdi/resolve?url=';
+    var MOON_RESOLVER = 'https://anitube-lampa-proxy.romanlychov.workers.dev/moon/resolve?url=';
+    var FENIX_PROXY = 'https://anitube-lampa-proxy.romanlychov.workers.dev/fenix/proxy?url=';
     var FENIX = 'https://fenixplay.xyz/';
     var LIST = 'anitube_lampa_list';
     var DETAIL = 'anitube_lampa_detail';
@@ -557,10 +559,85 @@ function posterUrl(raw, base) {
 
     function fenixWithToken(url, token) {
         url = normalizeFenixMediaUrl(url);
-        if (!url || !token || /[?&]token=/.test(url)) return url;
-        var hash = '', hashAt = url.indexOf('#');
-        if (hashAt > -1) { hash = url.slice(hashAt); url = url.slice(0, hashAt); }
-        return url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(token) + hash;
+        if (!url) return '';
+        if (token && !/[?&]token=/.test(url)) {
+            var hash = '', hashAt = url.indexOf('#');
+            if (hashAt > -1) { hash = url.slice(hashAt); url = url.slice(0, hashAt); }
+            url = url + (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(token) + hash;
+        }
+        // У HAR маніфести media.fenixplay.xyz дозволяють CORS лише для fenixplay.xyz.
+        // Через Worker переписуються також усі вкладені маніфести та сегменти media-vie.
+        if (/^https://(?:media|media-vie).fenixplay.xyz//i.test(url)) return FENIX_PROXY + encodeURIComponent(url);
+        return url;
+    }
+
+    function normalizeFenixEpisode(episode, source, token) {
+        episode = episode && typeof episode === 'object' ? episode : {};
+        source = source && typeof source === 'object' ? source : episode;
+        var tracks = Array.isArray(episode.tracks) ? episode.tracks.slice() : [];
+        var subtitles = Array.isArray(episode.subtitles) ? episode.subtitles.slice() : [];
+        var seenTracks = {};
+        var seenSubs = {};
+
+        function addTrack(url, item, key) {
+            url = String(url || '');
+            if (!/^https?:\/\//i.test(url)) url = absolute(url, 'https://media.fenixplay.xyz/');
+            if (!/\.m3u8(?:[?#]|$)/i.test(url) || /\/audio\//i.test(url) || seenTracks[url]) return;
+            seenTracks[url] = true;
+            item = item && typeof item === 'object' ? item : {};
+            tracks.push({
+                hls_url: url,
+                label: item.label || item.name || item.title || item.language || (key ? String(key) : 'Відеопотік'),
+                language: item.language || item.lang || '',
+                track_type: item.track_type || item.type || 'video'
+            });
+        }
+        function addSubtitle(url, item) {
+            url = String(url || '');
+            if (!/^https?:\/\//i.test(url)) url = absolute(url, 'https://media-vie.fenixplay.xyz/');
+            if (!/\.(?:vtt|srt|ass)(?:[?#]|$)/i.test(url) || seenSubs[url]) return;
+            seenSubs[url] = true;
+            item = item && typeof item === 'object' ? item : {};
+            subtitles.push({
+                url: url,
+                label: item.label || item.name || item.title || item.language || 'Субтитри',
+                language: item.language || item.lang || 'uk',
+                kind: item.kind || item.type || ''
+            });
+        }
+        function walk(value, depth, keyHint) {
+            if (!value || depth > 8) return;
+            if (Array.isArray(value)) {
+                value.forEach(function (item) { walk(item, depth + 1, keyHint); });
+                return;
+            }
+            if (typeof value !== 'object') return;
+            var keys = Object.keys(value);
+            keys.forEach(function (key) {
+                var item = value[key];
+                if (typeof item === 'string') {
+                    if (/\.(?:vtt|srt|ass)(?:[?#]|$)/i.test(item)) addSubtitle(item, value);
+                    else if (/\.m3u8(?:[?#]|$)/i.test(item) &&
+                        /(?:hls|playlist|master|video|cast|stream|url|src|file)/i.test(key + ' ' + keyHint)) addTrack(item, value, key);
+                } else if (item && typeof item === 'object') {
+                    walk(item, depth + 1, key);
+                }
+            });
+        }
+        walk(source, 0, '');
+        // Уникаємо повторів, якщо API вже повернув tracks/subtitles у звичайному форматі.
+        tracks = tracks.filter(function (track, index, all) {
+            var url = track && (track.hls_url || track.cast_avc_url);
+            if (!url) return false;
+            return all.findIndex(function (other) { return other && (other.hls_url || other.cast_avc_url) === url; }) === index;
+        });
+        subtitles = subtitles.filter(function (sub, index, all) {
+            return sub && sub.url && all.findIndex(function (other) { return other && other.url === sub.url; }) === index;
+        });
+        episode.tracks = tracks;
+        episode.subtitles = subtitles;
+        if (!episode.hls_master_url && tracks.length) episode.hls_master_url = tracks[0].hls_url;
+        return { episode: episode, token: token || '' };
     }
 
     function resolveFenixVod(vodUrl, network, success, failure) {
@@ -582,7 +659,7 @@ function posterUrl(raw, base) {
                         episode = list[i]; break;
                     }
                 }
-                success({ episode: episode || list[0], token: mediaToken });
+                success(normalizeFenixEpisode(episode || list[0], episode || list[0], mediaToken));
                 return;
             }
 
@@ -604,12 +681,20 @@ function posterUrl(raw, base) {
             requestText(network, api, function (raw) {
                 var json;
                 try { json = JSON.parse(raw); } catch (e) { failure('Fenix API повернув не JSON'); return; }
-                var episode = json && (json.episode || (json.data && json.data.episode));
-                if (!episode) { failure('У відповіді Fenix API немає даних серії'); return; }
+                var episode = json && (json.episode || (json.data && json.data.episode) || json.data || json);
+                if (!episode || typeof episode !== 'object') { failure('У відповіді Fenix API немає об’єкта серії'); return; }
                 var token = media || json.token || json.media_token ||
                     (json.media_access && json.media_access.token) ||
                     (json.data && (json.data.token || json.data.media_token)) || '';
-                success({ episode: episode, token: token });
+                var normalized = normalizeFenixEpisode(episode, json, token);
+                if (!normalized.episode.tracks.length && !normalized.episode.hls_master_url) {
+                    var apiKeys = Object.keys(json || {}).join(', ');
+                    var episodeKeys = Object.keys(episode || {}).join(', ');
+                    failure('Fenix API відповів, але не знайдено відео HLS. Поля відповіді: ' + apiKeys +
+                        '; поля серії: ' + episodeKeys + '. Потрібно уточнити структуру потоку.');
+                    return;
+                }
+                success(normalized);
             }, function (message) {
                 failure('Не вдалося звернутися до Fenix API: ' + message +
                     '. Імовірна причина — CORS або перевірка Referer/X-Fenix-Playback.');
@@ -643,6 +728,24 @@ function posterUrl(raw, base) {
                 details = ' (HTTP ' + status + (body ? ': ' + body : '') + ')';
             }
             failure('Не вдалося звернутися до серверного резолвера ASHDI: ' + message + details);
+        }, { 'Accept': 'application/json' });
+    }
+
+    function resolveMoonVod(vodUrl, network, success, failure) {
+        requestText(network, MOON_RESOLVER + encodeURIComponent(vodUrl), function (raw) {
+            var result;
+            try { result = JSON.parse(raw); } catch (e) {
+                failure('Серверний резолвер MOON повернув некоректну відповідь.');
+                return;
+            }
+            if (!result || !result.streamUrl) {
+                failure(result && result.error ? result.error : 'Не вдалося отримати HLS-посилання MOON.');
+                return;
+            }
+            success({ streamUrl: result.streamUrl, subtitles: result.subtitles || [] });
+        }, function (message, xhr) {
+            var status = xhr && xhr.status ? ' (HTTP ' + xhr.status + ')' : '';
+            failure('Не вдалося звернутися до серверного резолвера MOON: ' + message + status);
         }, { 'Accept': 'application/json' });
     }
 
@@ -1093,7 +1196,15 @@ function posterUrl(raw, base) {
                 }
 
                 if (host === 'moonanime.net' || /\.moonanime\.net$/.test(host)) {
-                    openProviderFrame(episode, label, 'MOON');
+                    playerStatus.text('Отримання відеопотоку MOON для «' + label + '»…');
+                    resolveMoonVod(episode.url, net, function (result) {
+                        if (!alive) return;
+                        playDirect(result.streamUrl, label, '', result.subtitles);
+                    }, function (message) {
+                        if (!alive) return;
+                        playerStatus.text('Не вдалося отримати прямий потік MOON: ' + message);
+                        showNotice('MOON: ' + message + '. Iframe не відкриваємо, оскільки він не забезпечує потрібне відтворення.');
+                    });
                     return;
                 }
 
@@ -1113,12 +1224,13 @@ function posterUrl(raw, base) {
                 });
             }
 
-            function playDirect(url, label, poster) {
+            function playDirect(url, label, poster, subtitles) {
                 try {
                     Lampa.Player.play({
                         url: url,
                         title: title + ' — ' + label + (selectedVoice ? ' [' + selectedVoice + ']' : ''),
-                        poster: poster || root.find('.atl-detail-poster').attr('src') || ''
+                        poster: poster || root.find('.atl-detail-poster').attr('src') || '',
+                        subtitles: subtitles || []
                     });
                 } catch (e) {
                     console.log('[AniTube] direct player error', e);
