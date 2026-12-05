@@ -136,7 +136,10 @@ async function handleAshdi(request, env, origin, workerUrl) {
     if (!isAshdiTarget(target, false)) return jsonResponse(403, "Only ASHDI /vod/ pages are allowed", origin, env);
     try {
       const result = await fetchAshdi(request, target, true);
-      if (!result.upstream.ok) return jsonResponse(result.upstream.status, "ASHDI page returned HTTP " + result.upstream.status, origin, env);
+      if (!result.upstream.ok) {
+        const details = (await result.upstream.text()).replace(/\s+/g, " ").slice(0, 320);
+        return jsonResponse(result.upstream.status, "ASHDI page returned HTTP " + result.upstream.status + (details ? ": " + details : ""), origin, env);
+      }
       const source = (await result.upstream.text()).replace(/\\\//g, "/").replace(/&amp;/g, "&");
       const fileMatch = source.match(/\bfile\s*:\s*(['"])(https?:\/\/[^'"]+)\1/i);
       if (!fileMatch) return jsonResponse(502, "ASHDI page did not contain a Playerjs file URL", origin, env);
@@ -569,7 +572,10 @@ async function handleFenixResolve(request, env, origin) {
     if (embeddedList && embeddedList.length && embeddedAccess && embeddedAccess.token) {
       const selected = embeddedList.find((item) =>
         Number(item.number || item.episode_number || item.episode) === Number(meta.e)) || embeddedList[0];
-      return jsonResponse(200, JSON.stringify({ episode: selected, token: embeddedAccess.token, source: selected, resolver: "fenix-worker-v1" }), origin, env);
+      const headers = corsHeaders(origin, env);
+      headers.set("Content-Type", "application/json; charset=utf-8");
+      headers.set("Cache-Control", "no-store");
+      return new Response(JSON.stringify({ episode: selected, token: embeddedAccess.token, source: selected, resolver: "fenix-worker-v1" }), { status: 200, headers });
     }
     if (!playback) return jsonResponse(502, "FENIX page did not expose the X-Fenix-Playback token", origin, env);
 
@@ -596,7 +602,10 @@ async function handleFenixResolve(request, env, origin) {
     const token = mediaToken || json.token || json.media_token ||
       (json.media_access && json.media_access.token) ||
       (json.data && (json.data.token || json.data.media_token)) || "";
-    return jsonResponse(200, JSON.stringify({ episode, token, source: json, resolver: "fenix-worker-v1" }), origin, env);
+    const headers = corsHeaders(origin, env);
+    headers.set("Content-Type", "application/json; charset=utf-8");
+    headers.set("Cache-Control", "no-store");
+    return new Response(JSON.stringify({ episode, token, source: json, resolver: "fenix-worker-v1" }), { status: 200, headers });
   } catch (error) {
     return jsonResponse(502, error && error.message ? error.message : "Could not resolve FENIX playback", origin, env);
   }
